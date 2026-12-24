@@ -11,8 +11,8 @@ Update this file as items complete. Do not mark done until actually done.
 
 | Requirement | Our plan | Status |
 |---|---|---|
-| Real-time interactive voice AI agent | Sidecar user leg | Not started |
-| Conversation Relay **or** Agent Connect **or** Media Streams **or** Elastic SIP | Conversation Relay | Not started |
+| Real-time interactive voice AI agent | Sidecar user leg | Phase 1 live call verified 2026-12-24 |
+| Conversation Relay **or** Agent Connect **or** Media Streams **or** Elastic SIP | Conversation Relay | Phase 1 wired |
 | One track only | Track 1 | Locked |
 | Track 1: agent that does real work | Phone task via mock IVR | Designed |
 
@@ -41,7 +41,7 @@ Update this file as items complete. Do not mark done until actually done.
 | Twilio account | You | Prefer trial + promo |
 | Request $25 promo by Jan 22, 2027 12:00pm PT | You | Free credit; holiday blackout may delay fulfillment |
 | Upgrade / redeem promo (CR may need non-trial capabilities) | You | No paid top-up without approval |
-| LLM free/trial credits | TBD Phase 1 | Ask before any paid plan |
+| LLM free/trial credits | Gemini free tier in use | Ask before any paid plan |
 
 ---
 

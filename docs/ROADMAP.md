@@ -1,11 +1,11 @@
 # Roadmap
 
-Last updated: 2026-12-17
+Last updated: 2026-12-24
 
 | Phase | Name | Status | Gate |
 |---|---|---|---|
 | 0 | Foundation (name, license, docs, git) | **Done** (v0.0.1) | Approved 2026-12-17 |
-| 1 | App scaffold + Conversation Relay hello | Pending proposal | Needs approval |
+| 1 | App scaffold + Conversation Relay hello | **Done** (v0.1.0) | Approved 2026-12-17 |
 | 2 | Mock IVR + outbound tools | Pending | Needs approval |
 | 3 | End-to-end demo path + minimal UI | Pending | Needs approval |
 | 4 | Submission pack (video script, Devpost checklist, architecture polish) | Pending | Needs approval |
@@ -25,14 +25,19 @@ Last updated: 2026-12-17
 
 ---
 
-## Phase 1 — Hello Sidecar (preview)
+## Phase 1 — Hello Sidecar
 
-Proposed later in detail before build:
+- [x] Runtime: Python + FastAPI  
+- [x] Gemini free-tier LLM (no tools yet)  
+- [x] Conversation Relay `/twiml` + `/ws`  
+- [x] Sidecar greeting + explain-yourself prompt  
+- [x] `.env.example` + run docs in README  
+- [x] Live call verified by entrant (Twilio + promo + ngrok) on 2026-12-24  
+- [x] Review fixes: honest short replies, interrupt trim, partial prompts, CR error logs  
+- [x] Flash-Lite model, one retry, and backup model  
+- [x] Commit after review  
 
-- Choose free/trial-friendly runtime (Node or Python).  
-- Conversation Relay WebSocket + Twilio number inbound.  
-- Agent greets caller and explains what Sidecar can do.  
-- No outbound IVR yet.
+**Exit criteria:** Dial Sidecar → hear greeting → short natural Q&A about what Sidecar is. No outbound IVR.
 
 ---
 

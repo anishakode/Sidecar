@@ -31,3 +31,4 @@ Thumbs.db
 # Twilio / local certs (never commit)
 *.pem
 credentials.json
+keys.txt

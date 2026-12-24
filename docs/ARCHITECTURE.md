@@ -1,6 +1,6 @@
 # Architecture (intended)
 
-Status: **design only** as of v0.0.1. Implementation starts in Phase 1+.  
+Status: **Phase 1 user leg live-verified** (v0.1.0). Task leg still design-only.  
 If implementation diverges, update this file in the same change set.
 
 ---
@@ -37,18 +37,18 @@ Judges must experience a **good user-leg call**. The IVR leg must not replace th
 
 ---
 
-## Planned components (Phase 1+)
+## Components
 
-| Piece | Role |
-|---|---|
-| Twilio phone number | Inbound entry for judges |
-| Conversation Relay WebSocket app | Bridge STT/TTS turns to our LLM |
-| LLM + tool runner | Intent, planning, tool calls, spoken replies |
-| Outbound call + media/DTMF tools | Drive the mock IVR |
-| Mock IVR (TwiML / Studio / small app) | Deterministic demo phone tree |
-| Optional thin web UI | Start outbound / show status (not a substitute for the voice demo) |
+| Piece | Role | Status |
+|---|---|---|
+| Twilio phone number | Inbound entry for judges | Entrant setup |
+| FastAPI `/twiml` + `/ws` | Conversation Relay bridge; final prompts, interrupts, CR errors | **Phase 1 done** |
+| Gemini chat sessions | Spoken replies on Flash-Lite; one retry, then backup model; history trimmed on interrupt | **Phase 1 done** |
+| Outbound call + DTMF tools | Drive the mock IVR | Phase 2 |
+| Mock IVR (TwiML / Studio / small app) | Deterministic demo phone tree | Phase 2 |
+| Optional thin web UI | Start outbound / show status | Phase 3 |
 
-Exact frameworks (Node vs Python, LLM vendor) are **not locked** until Phase 1 proposal, so we can stay on free/trial tiers.
+**Locked:** Python + FastAPI + Gemini free tier + Conversation Relay.
 
 ---
 
@@ -62,9 +62,10 @@ Exact frameworks (Node vs Python, LLM vendor) are **not locked** until Phase 1 p
 
 ## Security & secrets
 
-- Secrets only in `.env` (never committed).  
+- Secrets only in `.env` (never committed). `keys.txt` is gitignored.  
 - Provide `.env.example` with empty keys when runtime code lands.  
-- Public repo must not contain auth tokens, account SIDs with secrets, or private keys.
+- Public repo must not contain auth tokens, account SIDs with secrets, or private keys.  
+- Phase 1 does not yet validate Twilio webhook or WebSocket signatures. That is required before a public judge dial-in.
 
 ---
 
