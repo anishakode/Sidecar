@@ -5,6 +5,39 @@ Newest first. Do not delete old entries — mark superseded instead.
 
 ---
 
+## 2026-12-26 — Automatic call logs
+
+### D015 — Sidecar writes the conversation log when a call ends
+
+- **Decision:** After each live caller hang-up, Sidecar writes a conversation-style file in `logs/test-calls/` and adds a row to the local index. The file records Sidecar, the caller, the gym, and keypad presses. Summary review stays manual.
+- **Why:** Test notes should appear without a chat prompt, and the timeline should be readable enough to show someone else. The phone call ends on the Sidecar server, so that is where the log is created.
+- **Alternatives considered:** Rebuild each log later from the server window; a Cursor hook or scheduled agent; keep only the raw server log.
+- **Status:** Accepted. Live hang-up check passed on 2026-12-26 at 01:02.
+
+---
+
+## 2026-12-25 — Phase 2 companion gym call
+
+### D014 — Two-call companion demo with a constrained gym navigator
+
+- **Decision:** Phase 2 uses two Twilio numbers. The caller stays on Conversation Relay with Sidecar. Sidecar places a second call to a mock gym tree, listens on a task-leg Conversation Relay, and sends menu digits with `sendDigits`. The gym navigator is a constrained listener, not a second free-form chatbot. Gemini stays on the caller conversation.
+- **Why:** Judges need to hear a live companion call and see real phone work. A mock gym is reliable and avoids live-company terms-of-service risk. Conversation Relay can send mid-call DTMF without dropping the stream.
+- **Alternatives considered:** A live company line; a fake in-app gym with no second call; a free-form gym chatbot; Conversation Relay on the gym number itself.
+- **Status:** Accepted for Phase 2. Live two-call verification passed on 2026-12-25 and 2026-12-26.
+
+---
+
+## 2026-12-26 — Stop handling
+
+### D016 — Catch misheard stops, and do not treat keep-going phrases as stop
+
+- **Decision:** Stop matching accepts “stop the … call”, including the live mishear “Stop the Zoom call”. Phrases such as “don’t hang up” keep the gym call going. If Gemini still claims a live gym call has stopped, Sidecar replaces that reply and stays on the gym line.
+- **Why:** On the 00:40 retest, speech-to-text heard “Stop the Zoom call”. The stop matcher missed it, Gemini said the call had stopped, and the gym cancellation finished. The old matcher also treated “don’t hang up” as a stop because it looked for the bare words “hang up”.
+- **Alternatives considered:** Ask the caller to repeat every near-stop phrase; leave unmatched stops with Gemini; match any sentence that contains “stop”.
+- **Status:** Accepted. Live check passed on 2026-12-26 at 01:13 and 01:14.
+
+---
+
 ## 2026-12-24 — Phase 1 model reliability
 
 ### D013 — Flash-Lite primary, one retry, Flash-Lite backup

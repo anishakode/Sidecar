@@ -1,4 +1,4 @@
-"""Gemini chat sessions for Sidecar (Phase 1 — no tools)."""
+"""Gemini chat sessions for Sidecar."""
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ class GeminiSessions:
             self._sessions.pop(call_sid, None)
             logger.info("Cleared Gemini session for call %s", call_sid)
 
-    def reply(self, call_sid: str, user_text: str) -> str:
+    def reply(self, call_sid: str, user_text: str, context: str = "") -> str:
         state = self._sessions.get(call_sid)
         if state is None:
             logger.error("No session for call %s", call_sid)
@@ -65,8 +65,12 @@ class GeminiSessions:
             state.last_reply_in_history = False
             return EMPTY_PROMPT_SPOKEN
 
+        model_input = text
+        if context.strip():
+            model_input = f"{text}\n\nSidecar task note: {context.strip()}"
+
         try:
-            return self._speak(call_sid, text)
+            return self._speak(call_sid, model_input)
         except Exception as first_error:
             if not _should_retry(first_error):
                 logger.exception("Gemini reply failed for call %s", call_sid)
@@ -81,7 +85,7 @@ class GeminiSessions:
             )
             time.sleep(_RETRY_DELAY_SECONDS)
             try:
-                return self._speak(call_sid, text)
+                return self._speak(call_sid, model_input)
             except Exception as retry_error:
                 if not self._can_fall_back(state) or not _should_retry(retry_error):
                     logger.exception("Gemini retry failed for call %s", call_sid)
@@ -96,11 +100,31 @@ class GeminiSessions:
                 )
                 try:
                     self._switch_to_fallback(call_sid)
-                    return self._speak(call_sid, text)
+                    return self._speak(call_sid, model_input)
                 except Exception:
                     logger.exception("Gemini fallback failed for call %s", call_sid)
                     state.last_reply_in_history = False
                     return FALLBACK_SPOKEN
+
+    def remember_spoken(self, call_sid: str | None, spoken: str) -> None:
+        """Keep canned Sidecar lines in Gemini history."""
+        if not call_sid or not spoken.strip():
+            return
+        state = self._sessions.get(call_sid)
+        if state is None:
+            return
+        history = _history_snapshot(state.chat)
+        history.append(
+            types.Content(
+                role="user",
+                parts=[types.Part(text="Sidecar spoke a task update to the caller.")],
+            )
+        )
+        history.append(
+            types.Content(role="model", parts=[types.Part(text=spoken.strip())])
+        )
+        state.chat = self._new_chat(state.model, history)
+        state.last_reply_in_history = True
 
     def note_interrupt(self, call_sid: str | None, heard: str) -> None:
         """Keep only the words the caller actually heard."""
@@ -116,6 +140,15 @@ class GeminiSessions:
             call_sid,
             spoken_portion,
         )
+
+    def replace_last_spoken(self, call_sid: str | None, spoken: str) -> None:
+        """Replace a finished reply that Sidecar will not speak."""
+        if not call_sid or not spoken.strip():
+            return
+        self._replace_last_model_text(call_sid, spoken.strip())
+        state = self._sessions.get(call_sid)
+        if state is not None:
+            state.last_reply_in_history = True
 
     def mark_unspoken(self, call_sid: str | None) -> None:
         """Drop a reply that finished after the caller had already moved on."""

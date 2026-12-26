@@ -4,37 +4,38 @@
 **Track:** Track 1 — The Voice AI Agent  
 **Stack:** Python + FastAPI + Twilio Conversation Relay + Google Gemini (free tier)  
 **License:** MIT  
-**Status:** Phase 1 — inbound “hello Sidecar” path (no outbound IVR yet)
+**Status:** Phase 2 — companion gym call live-verified, including stop handling
 
-Sidecar is a **consumer phone helper**. You talk to Sidecar in plain language. It places the painful company call for you, navigates menus and hold, and reports back — so you do not sit on the line.
+Sidecar is a **consumer phone helper**. You stay on the line with Sidecar. It places the demo gym call, walks the menu, waits on a short hold, and tells you the result.
 
-> We do **not** claim to be the first “AI that navigates IVR.” B2B products already do that. Sidecar’s wedge is **relief for everyday people**, shown live with Twilio Conversation Relay and a reliable mock phone tree for demos.
+> We do **not** claim to be the first “AI that navigates IVR.” B2B products already do that. Sidecar’s wedge is a **live companion call**: the caller stays with Sidecar while Sidecar handles the company line.
 
 ---
 
 ## How it works (simple)
 
-1. You call Sidecar (or start a call from the app).  
-2. You say the task (“Cancel my gym membership”).  
-3. Sidecar dials the company line, walks the menu, waits if needed.  
-4. Sidecar tells you the result — or brings you in only when a human is ready.
+1. You call Sidecar.  
+2. You say the task: “Cancel my gym membership.”  
+3. Sidecar dials the mock gym, presses the menu, and waits through a short hold.  
+4. You stay with Sidecar. You can ask for status or tell it to stop.  
+5. Sidecar tells you the result.
 
 **Two conversations:**
 
 - **You ↔ Sidecar** — natural voice (Conversation Relay). This is what judges hear.  
-- **Sidecar ↔ company IVR** — outbound tools (DTMF / listen / wait). This is the “real work” (Phase 2+).
+- **Sidecar ↔ mock gym** — a second call. Sidecar listens and sends menu digits. This is the Track 1 “real work.”
 
-**Phase 1 today:** only the user leg — Sidecar greets you and explains itself.
+The judged path uses a mock gym we control, not a live company line.
 
 ---
 
-## Phase 1 — run locally (free tiers)
+## Run locally (free tiers)
 
 ### Prerequisites
 
 1. Python 3.10+  
 2. Free Gemini API key from [Google AI Studio](https://aistudio.google.com/app/apikey)  
-3. Twilio account + number (use hackathon **$25 promo** — trial alone does **not** include Conversation Relay; request form is on the [Resources](https://twilio.devpost.com/resources) tab)  
+3. Twilio account + **two** voice numbers (hackathon promo credit; trial alone does **not** include Conversation Relay)  
 4. Accept the Twilio Voice **AI/ML Features Addendum** in Console  
 5. A free tunnel such as [ngrok](https://ngrok.com/) (`ngrok http 8080`)
 
@@ -52,6 +53,9 @@ Edit `.env`:
 
 - `GOOGLE_API_KEY` — Gemini free key  
 - `PUBLIC_HOST` — ngrok host only, e.g. `abc123.ngrok-free.app` (no `https://`)  
+- `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` — Twilio credentials  
+- `TWILIO_FROM_NUMBER` — Sidecar number in E.164 form  
+- `MOCK_IVR_NUMBER` — mock gym number in E.164 form  
 - `GEMINI_MODEL` — default `gemini-3.5-flash-lite`  
 - `GEMINI_FALLBACK_MODEL` — default `gemini-3.1-flash-lite`
 
@@ -65,14 +69,19 @@ ngrok http 8080
 
 Health check: `http://localhost:8080/health`
 
-### Twilio webhook
+### Twilio webhooks
 
-In Console → Phone Numbers → your number → **A call comes in**:
+**Sidecar number** → A call comes in:
 
 - Webhook: `https://YOUR_PUBLIC_HOST/twiml`  
 - Method: `HTTP POST`
 
-Call the number. Sidecar should greet you and answer questions about what it does.
+**Gym number** → A call comes in:
+
+- Webhook: `https://YOUR_PUBLIC_HOST/ivr`  
+- Method: `HTTP POST`
+
+Call the Sidecar number and say: **Cancel my gym membership.** Stay on the line. Sidecar should call the gym, narrate the menu and hold, and report the confirmation.
 
 ---
 
@@ -80,7 +89,8 @@ Call the number. Sidecar should greet you and answer questions about what it doe
 
 | Path | Purpose |
 |---|---|
-| `app/` | Phase 1 FastAPI + Conversation Relay + Gemini |
+| `app/` | FastAPI, Conversation Relay, Gemini, mock gym, outbound task call |
+| `logs/test-calls/` | Local conversation logs written when a call ends |
 | `docs/DECISIONS.md` | Dated decisions |
 | `docs/ARCHITECTURE.md` | System design |
 | `docs/ROADMAP.md` | Phases and status |
@@ -112,9 +122,9 @@ Call the number. Sidecar should greet you and answer questions about what it doe
 
 ## Current phase
 
-**Phase 1 complete (v0.1.0):** inbound Conversation Relay + Gemini hello path. Sidecar still only talks and explains.  
+**Phase 2 live retest passed** for the happy path, stop during hold, status during hold, already-cancelled cases, and the later stop-handling check. Sidecar writes a conversation log when a live call ends.
 
-**Next (needs approval):** Phase 2 — mock IVR + outbound dial/DTMF tools.
+**Next:** Phase 3 demo polish still needs later approval.
 
 ---
 

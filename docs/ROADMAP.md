@@ -1,12 +1,12 @@
 # Roadmap
 
-Last updated: 2026-12-24
+Last updated: 2026-12-26
 
 | Phase | Name | Status | Gate |
 |---|---|---|---|
 | 0 | Foundation (name, license, docs, git) | **Done** (v0.0.1) | Approved 2026-12-17 |
 | 1 | App scaffold + Conversation Relay hello | **Done** (v0.1.0) | Approved 2026-12-17 |
-| 2 | Mock IVR + outbound tools | Pending | Needs approval |
+| 2 | Mock IVR + outbound tools | **Live-verified, including stop handling** | Approved 2026-12-25 |
 | 3 | End-to-end demo path + minimal UI | Pending | Needs approval |
 | 4 | Submission pack (video script, Devpost checklist, architecture polish) | Pending | Needs approval |
 
@@ -41,18 +41,29 @@ Last updated: 2026-12-24
 
 ---
 
-## Phase 2 — Mock IVR + tools (preview)
+## Phase 2 — Mock IVR + tools
 
-- Deterministic mock company tree (menus, hold, success path).  
-- Tools: dial, listen/transcribe or prompt-match, DTMF, wait, hangup, report.  
-- Agent can narrate progress on the user leg.
+- [x] Deterministic mock gym tree (menu, short hold, success path)  
+- [x] Outbound dial to the gym number  
+- [x] Task-leg Conversation Relay: listen and send DTMF  
+- [x] Constrained gym navigator  
+- [x] Caller stays on the Sidecar line and hears progress  
+- [x] Caller can ask status or stop the gym call  
+- [x] Live two-call happy path verified on 2026-12-25  
+- [x] Extra live tests for status, stop, and same-call retry  
+- [x] Fix stop, duplicate result, retry validation, timers, and confirmation-code reporting  
+- [x] Live retest after the fix pass  
+- [x] Automatic conversation log on hang-up  
+- [x] Live check after stop-handling hardening  
+- [x] Commit after review  
+
+**Exit criteria:** Caller says “Cancel my gym membership,” stays with Sidecar, and hears the gym result.
 
 ---
 
 ## Phase 3 — Demo path (preview)
 
-- One happy path (e.g. “cancel membership”) end to end.  
-- Error handling that still sounds natural.  
+- One happy path end to end, with natural error handling.  
 - Thin status UI optional.
 
 ---

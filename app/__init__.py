@@ -1,1 +1,1 @@
-"""Sidecar voice agent — Phase 1 inbound Conversation Relay."""
+"""Sidecar voice agent — companion call plus mock gym task."""

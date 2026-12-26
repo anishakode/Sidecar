@@ -12,9 +12,9 @@ Update this file as items complete. Do not mark done until actually done.
 | Requirement | Our plan | Status |
 |---|---|---|
 | Real-time interactive voice AI agent | Sidecar user leg | Phase 1 live call verified 2026-12-24 |
-| Conversation Relay **or** Agent Connect **or** Media Streams **or** Elastic SIP | Conversation Relay | Phase 1 wired |
+| Conversation Relay **or** Agent Connect **or** Media Streams **or** Elastic SIP | Conversation Relay | Phase 1 wired; Phase 2 adds a task-leg session |
 | One track only | Track 1 | Locked |
-| Track 1: agent that does real work | Phone task via mock IVR | Designed |
+| Track 1: agent that does real work | Phone task via mock IVR | Phase 2 live-verified, including stop handling |
 
 ---
 
@@ -22,10 +22,10 @@ Update this file as items complete. Do not mark done until actually done.
 
 | Item | Status |
 |---|---|
-| Working voice agent on allowed Twilio stack | Not started |
+| Working voice agent on allowed Twilio stack | Phase 1 live; Phase 2 live-verified, including stop handling |
 | Text description (what / who / how Twilio) | Not started |
-| Public GitHub/GitLab/Bitbucket repo | Not started (local git in Phase 0) |
-| Open-source license visible at top of repo | MIT file ready; needs public remote later |
+| Public GitHub/GitLab/Bitbucket repo | Public: https://github.com/anishakode/Sidecar |
+| Open-source license visible at top of repo | MIT detected on the public repo |
 | Demo video under 3 minutes on YouTube | Not started |
 | Live call in video first 10–15 seconds | Not started |
 | Testing access: dial-in number or outbound trigger (+ login if any) | Not started |
@@ -49,9 +49,9 @@ Update this file as items complete. Do not mark done until actually done.
 
 | Criterion | How Sidecar aims to score | Status |
 |---|---|---|
-| Technological Implementation | CR + LLM + real tools; non-trivial | Not started |
-| Design | Natural user-leg call; errors handled | Not started |
-| Potential Impact | Evidence-backed hold/menu pain | Evidence ready; demo pending |
+| Technological Implementation | CR + LLM + real tools; non-trivial | Phase 2 tools built; live test pending |
+| Design | Natural user-leg call; errors handled | Phase 1 live; Phase 2 companion updates built |
+| Potential Impact | Evidence-backed hold/menu pain | Evidence ready; demo pending live gym path |
 | Innovation/Idea | Consumer sidecar, not FAQ bot; honest vs B2B IVR tools | Positioning locked |
 | Presentation | Clear video + write-up | Not started |
 

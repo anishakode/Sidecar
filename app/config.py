@@ -1,9 +1,10 @@
-"""Environment configuration for Sidecar Phase 1."""
+"""Environment configuration for Sidecar."""
 
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from urllib.parse import quote
 
 from dotenv import load_dotenv
 
@@ -20,6 +21,10 @@ def _clean_host(raw: str | None) -> str:
     return host.rstrip("/")
 
 
+def _clean_number(raw: str | None) -> str:
+    return (raw or "").strip()
+
+
 @dataclass(frozen=True)
 class Settings:
     google_api_key: str
@@ -29,10 +34,42 @@ class Settings:
     gemini_fallback_model: str
     tts_provider: str
     tts_voice: str
+    twilio_account_sid: str
+    twilio_auth_token: str
+    twilio_from_number: str
+    mock_ivr_number: str
 
     @property
     def ws_url(self) -> str:
         return f"wss://{self.public_host}/ws"
+
+    @property
+    def task_ws_url(self) -> str:
+        return f"wss://{self.public_host}/ws/task"
+
+    @property
+    def https_base(self) -> str:
+        return f"https://{self.public_host}"
+
+    @property
+    def task_calling_configured(self) -> bool:
+        return bool(
+            self.public_host
+            and self.twilio_account_sid
+            and self.twilio_auth_token
+            and self.twilio_from_number
+            and self.mock_ivr_number
+        )
+
+    def task_twiml_url(self, user_call_sid: str) -> str:
+        return (
+            f"{self.https_base}/twiml/task"
+            f"?userCallSid={quote(user_call_sid)}"
+        )
+
+    @property
+    def call_status_url(self) -> str:
+        return f"{self.https_base}/call-status"
 
     def require_runtime(self) -> None:
         missing = []
@@ -61,4 +98,8 @@ def load_settings() -> Settings:
         or "gemini-3.1-flash-lite",
         tts_provider=os.getenv("TTS_PROVIDER", "Google").strip() or "Google",
         tts_voice=os.getenv("TTS_VOICE", "en-US-Journey-D").strip() or "en-US-Journey-D",
+        twilio_account_sid=os.getenv("TWILIO_ACCOUNT_SID", "").strip(),
+        twilio_auth_token=os.getenv("TWILIO_AUTH_TOKEN", "").strip(),
+        twilio_from_number=_clean_number(os.getenv("TWILIO_FROM_NUMBER")),
+        mock_ivr_number=_clean_number(os.getenv("MOCK_IVR_NUMBER")),
     )

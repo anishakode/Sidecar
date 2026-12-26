@@ -5,8 +5,8 @@ from __future__ import annotations
 import re
 
 HONEST_CAPABILITY = (
-    "Right now I can only talk with you and explain how Sidecar works. "
-    "I cannot look up numbers, place a company call, or press menu keys yet."
+    "I can call the demo gym line, stay with you, and report back. "
+    "I cannot look up company numbers or finish a real outside phone task yet."
 )
 
 _MARKDOWN = re.compile(r"[*_`#]+")
@@ -15,21 +15,31 @@ _OVERCLAIM = re.compile(
     r"\b("
     r"find(?:ing)? (?:the )?(?:right )?(?:direct )?phone numbers?"
     r"|look(?:ing)? up (?:a |the |your )?(?:phone )?numbers?"
-    r"|giv(?:e|ing) you tips"
-    r"|i can (?:dial|place|press|navigate|wait on hold)"
-    r"|i(?:'ll| will) (?:dial|place a call|call them|press)"
+    r"|call(?:ing)? (?:any|every|a real) company"
+    r"|real (?:bank|airline|insurance|company) line"
     r")\b",
     re.IGNORECASE,
 )
 _NEGATED_CLAIM = re.compile(
     r"\b(?:cannot|can't|can not|unable to|not able to)\b[\w\s,]{0,48}"
-    r"\b(?:find|look up|give|dial|place|press|navigate|wait)\b",
+    r"\b(?:find|look up|call)\b",
+    re.IGNORECASE,
+)
+_FALSE_TASK_STOP = re.compile(
+    r"\b("
+    r"i(?:'ve| have)? stopped"
+    r"|i hung up"
+    r"|stopped the (?:gym |zoom )?call"
+    r"|hung up the (?:gym )?call"
+    r"|the call (?:has been |is |was )?stopped"
+    r"|call is stopped"
+    r")\b",
     re.IGNORECASE,
 )
 
 
 def normalize_spoken(text: str) -> str:
-    """Return at most two spoken sentences, and reject Phase 1 overclaims."""
+    """Return at most two spoken sentences, and reject unavailable claims."""
     cleaned = _MARKDOWN.sub("", text or "")
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     if not cleaned:
@@ -45,3 +55,8 @@ def normalize_spoken(text: str) -> str:
 def _claims_unavailable(text: str) -> bool:
     remainder = _NEGATED_CLAIM.sub(" ", text)
     return bool(_OVERCLAIM.search(remainder))
+
+
+def claims_live_task_stopped(text: str) -> bool:
+    """True when a spoken reply claims a live gym call was stopped."""
+    return bool(_FALSE_TASK_STOP.search(text or ""))

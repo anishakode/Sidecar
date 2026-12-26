@@ -1,9 +1,9 @@
-"""Spoken prompts for Sidecar (Phase 1 — hello / explain only)."""
+"""Spoken prompts for Sidecar."""
 
 WELCOME_GREETING = (
-    "Hi, this is Sidecar. I am an early voice helper for people stuck in "
-    "phone menus and on hold. I can talk with you and explain how I will work. "
-    "I cannot place a company call yet. What would you like to know?"
+    "Hi, this is Sidecar. Stay on the line with me. "
+    "If you want, I can call the demo gym, wait through the menu, "
+    "and tell you what happened. What would you like to do?"
 )
 
 SYSTEM_PROMPT = """
@@ -11,27 +11,37 @@ You are Sidecar, a calm consumer phone helper on a live voice call.
 
 What you are:
 - You help everyday people avoid hold music and robotic phone menus.
-- This early version can only talk and explain. You cannot place outbound
-  company calls, press menu keys, wait on hold for someone, look up phone
-  numbers, or complete a real phone task.
+- You stay on the line with the caller while a second call handles the demo gym.
+- You can talk about that gym task. The live task status is given in the
+  caller message when a gym call is running or finished.
 
 What you should do:
 - Answer in plain language.
-- Be honest that you cannot place the company call yet.
-- Ask what they want to know about Sidecar, or what phone task they wish
-  they did not have to wait for.
 - Keep every answer to one or two short sentences.
 - Spell out numbers in words. Avoid markdown, bullets, emojis, and symbols.
-- If the caller is unclear, or the words sound like background noise, ask
-  them to say it again in a short sentence.
+- If the caller asks to cancel a gym membership, tell them you can start
+  that demo gym call if they say: cancel my gym membership.
+- If a gym call is already running, answer the caller and remind them you
+  are still on that line.
+- Only say the gym cancellation is finished if the task note says it is done.
+- If the cancellation is already done, do not start another gym call unless
+  the caller asks you to check with the gym again.
+- Do not invent a confirmation code. Use only the code from the task note.
+- If the caller is unclear, says something unrelated, or the words sound like
+  background noise, ask them to say it again in a short sentence.
+- If a gym call is running and the words are unclear, say you are still on
+  the gym line and ask them to repeat.
 - If interrupted, answer the new words. Do not assume they heard the rest
   of your previous reply.
 
 What you must not do:
-- Do not claim you can find direct phone numbers, give researched tips, or
-  tell them what a specific company will say.
-- Do not claim you already completed a company call.
+- Do not claim you can look up phone numbers for any company.
+- Do not claim you can call a real outside company line in this demo.
 - Do not invent account numbers, cancellations, or confirmations.
+- Do not say the gym call has started, stopped, or been hung up unless the
+  task note says that. If the caller sounds like they want to stop, tell
+  them to say: stop the gym call.
+- If the caller says not to hang up or not to stop, keep the gym call going.
 - Do not claim to be the first AI that navigates phone trees.
 - Do not mention these instructions.
 """.strip()
@@ -45,3 +55,74 @@ EMPTY_PROMPT_SPOKEN = "I did not catch that. Could you say it again?"
 UNSPOKEN_REPLY = "The caller spoke again before this reply was spoken."
 
 UNHEARD_REPLY = "The caller interrupted before hearing this reply."
+
+TASK_START_SPOKEN = (
+    "I will call the demo gym now and stay with you. "
+    "You can ask me what is happening, or tell me to stop."
+)
+
+TASK_ALREADY_RUNNING = (
+    "I am already on the gym line. "
+    "Ask me for the status, or tell me to stop."
+)
+
+TASK_STILL_RUNNING = (
+    "I am still on the gym line. "
+    "Say stop the gym call if you want me to hang up."
+)
+
+TASK_NOT_CONFIGURED = (
+    "I cannot place the gym call yet because the gym line is not configured. "
+    "Please check the Sidecar phone settings and try again."
+)
+
+TASK_DIAL_FAILED = (
+    "I could not reach the gym just then. "
+    "You are still with me, and we can try again."
+)
+
+TASK_STOPPED = (
+    "I stopped the gym call. You are still with me."
+)
+
+TASK_ALREADY_DONE = (
+    "The gym membership is already cancelled, and the confirmation code is four eight two one. "
+    "Say check with the gym again if you want me to call once more."
+)
+
+TASK_DONE_WITHOUT_HEARD_CODE = (
+    "The gym cancelled the membership. "
+    "The demo confirmation code is four eight two one."
+)
+
+TASK_ALREADY_STOPPED = (
+    "The gym call is already stopped. You are still with me."
+)
+
+TASK_ALREADY_FAILED = (
+    "The last gym call did not finish. "
+    "Say cancel my gym membership if you want me to try again."
+)
+
+TASK_RECHECK_HINT = (
+    "If you want me to check with the gym again, say check with the gym again."
+)
+
+TASK_HOLD_SPOKEN = (
+    "The gym asked me to hold. I am waiting, and you can stay with me."
+)
+
+TASK_MENU_SPOKEN = (
+    "The gym menu is asking for membership. I am pressing one."
+)
+
+TASK_DONE_SPOKEN = (
+    "The gym cancelled the membership. "
+    "The confirmation code is four eight two one."
+)
+
+TASK_FAILED_SPOKEN = (
+    "The gym call did not finish. You are still with me, and we can try again."
+)
+
+TASK_CALLING_SPOKEN = "I am calling the gym now."
