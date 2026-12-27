@@ -4,7 +4,7 @@
 **Track:** Track 1 — The Voice AI Agent  
 **Stack:** Python + FastAPI + Twilio Conversation Relay + Google Gemini (free tier)  
 **License:** MIT  
-**Status:** Phase 2 — companion gym call live-verified, including stop handling
+**Status:** Phase 3C — live-checked
 
 Sidecar is a **consumer phone helper**. You stay on the line with Sidecar. It places the demo gym call, walks the menu, waits on a short hold, and tells you the result.
 
@@ -15,9 +15,9 @@ Sidecar is a **consumer phone helper**. You stay on the line with Sidecar. It pl
 ## How it works (simple)
 
 1. You call Sidecar.  
-2. You say the task: “Cancel my gym membership.”  
+2. You ask Sidecar to cancel the gym membership, in ordinary words.  
 3. Sidecar dials the mock gym, presses the menu, and waits through a short hold.  
-4. You stay with Sidecar. You can ask for status or tell it to stop.  
+4. You stay with Sidecar. You can talk, ask what is happening, or tell it to stop.  
 5. Sidecar tells you the result.
 
 **Two conversations:**
@@ -57,7 +57,8 @@ Edit `.env`:
 - `TWILIO_FROM_NUMBER` — Sidecar number in E.164 form  
 - `MOCK_IVR_NUMBER` — mock gym number in E.164 form  
 - `GEMINI_MODEL` — default `gemini-3.5-flash-lite`  
-- `GEMINI_FALLBACK_MODEL` — default `gemini-3.1-flash-lite`
+- `GEMINI_FALLBACK_MODEL` — default `gemini-3.1-flash-lite`  
+- `TWILIO_VALIDATE_SIGNATURES` — default `true`; live Twilio calls should keep this on
 
 ### Run
 
@@ -81,7 +82,7 @@ Health check: `http://localhost:8080/health`
 - Webhook: `https://YOUR_PUBLIC_HOST/ivr`  
 - Method: `HTTP POST`
 
-Call the Sidecar number and say: **Cancel my gym membership.** Stay on the line. Sidecar should call the gym, narrate the menu and hold, and report the confirmation.
+Call the Sidecar number and ask it to cancel the gym membership. Stay on the line. During the hold, ask what is happening, or say do not hang up. Sidecar should call the gym, narrate the menu and hold, and report the confirmation.
 
 ---
 
@@ -122,9 +123,9 @@ Call the Sidecar number and say: **Cancel my gym membership.** Stay on the line.
 
 ## Current phase
 
-**Phase 2 live retest passed** for the happy path, stop during hold, status during hold, already-cancelled cases, and the later stop-handling check. Sidecar writes a conversation log when a live call ends.
+**Phase 3C is live-checked**: signed Twilio traffic still completed the gym cancel, and a silent caller was re-prompted, then hung up.
 
-**Next:** Phase 3 demo polish still needs later approval.
+**Next:** Phase 4 submission pack, after approval.
 
 ---
 

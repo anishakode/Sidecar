@@ -38,6 +38,7 @@ class Settings:
     twilio_auth_token: str
     twilio_from_number: str
     mock_ivr_number: str
+    validate_signatures: bool
 
     @property
     def ws_url(self) -> str:
@@ -77,6 +78,8 @@ class Settings:
             missing.append("GOOGLE_API_KEY")
         if not self.public_host:
             missing.append("PUBLIC_HOST")
+        if self.validate_signatures and not self.twilio_auth_token:
+            missing.append("TWILIO_AUTH_TOKEN")
         if missing:
             raise RuntimeError(
                 "Missing required env vars: "
@@ -102,4 +105,12 @@ def load_settings() -> Settings:
         twilio_auth_token=os.getenv("TWILIO_AUTH_TOKEN", "").strip(),
         twilio_from_number=_clean_number(os.getenv("TWILIO_FROM_NUMBER")),
         mock_ivr_number=_clean_number(os.getenv("MOCK_IVR_NUMBER")),
+        validate_signatures=_env_flag("TWILIO_VALIDATE_SIGNATURES", True),
     )
+
+
+def _env_flag(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() not in {"0", "false", "no", "off"}

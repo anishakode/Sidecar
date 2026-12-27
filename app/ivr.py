@@ -5,6 +5,7 @@ from __future__ import annotations
 import xml.sax.saxutils as xml_escape
 
 HOLD_SECONDS = 10
+CONFIRMATION_PAUSE_SECONDS = 3
 CONFIRMATION_SPOKEN = "four eight two one"
 
 
@@ -32,6 +33,7 @@ def menu_twiml(digits: str, welcome_url: str) -> str:
             f"""  <Say>Please hold while we cancel the membership.</Say>
   <Pause length="{HOLD_SECONDS}"/>
   <Say>Your membership is cancelled. Your confirmation code is {CONFIRMATION_SPOKEN}. Goodbye.</Say>
+  <Pause length="{CONFIRMATION_PAUSE_SECONDS}"/>
   <Hangup/>"""
         )
     if choice == "2":

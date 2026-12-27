@@ -1,6 +1,6 @@
 # Architecture (intended)
 
-Status: **Phase 2 companion path live-verified**, including the post-test stop, status, and already-cancelled retest. Sidecar writes a conversation log when a call ends.  
+Status: **Phase 3C live-checked**. Phase 3A and the Phase 3B happy path remain live-checked. Sidecar writes a conversation log when a call ends.  
 If implementation diverges, update this file in the same change set.
 
 ---
@@ -28,8 +28,8 @@ A real-time voice agent people can call. The caller stays with Sidecar. Sidecar 
                                              └──────────────────┘
 ```
 
-1. **User leg:** Natural conversation via Twilio Conversation Relay + Gemini. The caller can ask for status or stop the gym call. Stop matching covers nearby mishears such as “Stop the Zoom call”, and “don’t hang up” keeps the gym call going. Gemini cannot claim a live gym call has stopped.  
-2. **Task leg:** Sidecar dials the gym number. The outbound call joins Conversation Relay with no greeting, so it can hear the gym menu. A constrained navigator sends `1` for membership, waits through hold, and reports success.
+1. **User leg:** Natural conversation via Twilio Conversation Relay + Gemini. Turn detection waits for a finished caller sentence. Echo filtering, backchannel ignore, and medium interrupt sensitivity reduce false barge-in. The greeting tells the caller they can talk while Sidecar handles the gym call. Clear cancel requests start the task. A vague gym mention asks for confirmation. The caller can ask for status or stop the gym call. Stop matching covers nearby mishears such as “Stop the Zoom call”, and “don’t hang up” keeps the gym call going with a canned hold reply. The cancellation result is spoken through. Gemini cannot claim a live gym call has stopped, and it cannot invent a person on the mock gym line. If the caller stays silent after Sidecar finishes speaking, Sidecar asks once if they are still there, then hangs up. Speaker events start that silence timer after Sidecar finishes talking.  
+2. **Task leg:** Sidecar dials the gym number. The outbound call joins Conversation Relay with no greeting, so it can hear the gym menu. A constrained navigator waits for the full membership menu, or 1.5 seconds after a cut-off menu line, then sends `1`, waits through hold, and reports success. If the gym call never connects within 25 seconds, or the whole gym call exceeds 70 seconds, Sidecar hangs it up and tells the caller they can try again.
 
 Judges must experience a **good user-leg call**. The IVR leg must not replace that conversation.
 
@@ -41,10 +41,10 @@ Judges must experience a **good user-leg call**. The IVR leg must not replace th
 |---|---|---|
 | Twilio Sidecar number | Inbound entry for the caller | Webhook `/twiml` |
 | Twilio gym number | Mock company line | Webhook `/ivr` after Phase 2 deploy |
-| FastAPI `/twiml` + `/ws` | Caller Conversation Relay | Phase 1 done; Phase 2 adds task updates |
+| FastAPI `/twiml` + `/ws` | Caller Conversation Relay | Phase 3C adds signatures, silence re-prompt, and reconnect |
 | Gemini chat sessions | Spoken replies on Flash-Lite; retry and backup model | Phase 1 done; Phase 2 injects task status |
-| FastAPI `/ivr` | Deterministic gym Gather tree | Phase 2 built |
-| Outbound call + `/twiml/task` + `/ws/task` | Listen to the gym and send DTMF | Phase 2 built |
+| FastAPI `/ivr` | Deterministic gym Gather tree | Phase 2 built; Phase 3C requires a Twilio signature |
+| Outbound call + `/twiml/task` + `/ws/task` | Listen to the gym and send DTMF | Phase 3B waits for the full menu; Phase 3C adds reconnect |
 | Optional thin web UI | Start outbound / show status | Phase 3 |
 
 **Locked:** Python + FastAPI + Gemini free tier + Conversation Relay.
@@ -54,7 +54,7 @@ Judges must experience a **good user-leg call**. The IVR leg must not replace th
 ## Gym demo tree
 
 1. Welcome: press 1 for membership, press 2 for billing.  
-2. Press 1: short hold, then cancellation confirmed with code four eight two one.  
+2. Press 1: short hold, then cancellation confirmed with code four eight two one, then a short pause before hang-up so the gym leg can hear the result.  
 3. Press 2 or timeout: return to the menu.
 
 The navigator is constrained. It is not a free-form second chatbot.
@@ -74,7 +74,8 @@ The navigator is constrained. It is not a free-form second chatbot.
 - Secrets only in `.env` (never committed). `keys.txt` is gitignored.  
 - Provide `.env.example` with empty keys when runtime code lands.  
 - Public repo must not contain auth tokens, account SIDs with secrets, or private keys.  
-- Phase 2 does not yet validate Twilio webhook or WebSocket signatures. That is required before a public judge dial-in.
+- Phase 3C validates Twilio webhook and Conversation Relay signatures with the public HTTPS URL Twilio requested. Health and `/` stay unsigned. Local unsigned webhook posts fail while signatures are on.
+- Reconnect state stays in memory on this laptop process. A full server restart still loses the live conversation.
 
 ---
 

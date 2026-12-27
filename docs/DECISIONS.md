@@ -5,6 +5,50 @@ Newest first. Do not delete old entries — mark superseded instead.
 
 ---
 
+## 2026-12-27 — Judge hardening
+
+### D020 — Sign Twilio traffic, re-prompt silence, and restore a dropped socket
+
+- **Decision:** Phase 3C keeps the two-call mock-gym path. Webhooks and Conversation Relay sockets now reject unsigned or invalid Twilio signatures, using the public HTTPS URL Twilio requested. The caller leg turns on speaker events and re-prompts once after silence, then hangs up if the caller stays quiet. Both Conversation Relay legs set `applicationReconnect="true"`. If a socket drops, Sidecar waits up to 12 seconds for the reconnect before hanging up the gym call or writing the call log. Existing gym-call limits stay at 25 seconds to connect and 70 seconds overall, and a timeout now says the gym call took too long.
+- **Why:** Judges may dial a public number. Conversation Relay does not send a prompt if the caller never speaks, and a dropped socket used to end the companion call immediately. Signature checks, silence handling, and reconnect restore make the judged path safer without changing the mock gym story.
+- **Alternatives considered:** Leave signatures off until hosting; switch to ElevenLabs; add Redis for reconnect state; start the submission pack before hardening.
+- **Status:** Accepted for Phase 3C. Local checks passed. The 00:53 live call completed the signed gym cancel. The 00:54 live call re-prompted a silent caller, then hung up. Reconnect and the gym-call timeout were not exercised on those live calls.
+
+---
+
+## 2026-12-27 — Call quality
+
+### D018 — Turn detection, fewer false interrupts, and a complete gym menu
+
+- **Decision:** Phase 3B keeps the two-call mock-gym path. The caller leg turns on Conversation Relay turn detection, medium interrupt sensitivity, backchannel ignore, and echo prompt filtering. The cancellation result is spoken as uninterruptible, and Sidecar repeats it once if that line is cut before the confirmation is heard. The gym leg waits up to 1.5 seconds for the rest of the menu before pressing 1, unless both menu options were already heard.
+- **Why:** On the 00:06 live check, the first result line was interrupted before any words were heard. The gym transcript also stopped at “Press 1 for membership.” Judges need to hear the confirmation, and the gym navigator should not treat a cut-off menu as finished.
+- **Alternatives considered:** Switch to ElevenLabs for better echo timing; make every Sidecar line uninterruptible; press 1 as soon as membership is heard; jump to signature checks and reconnect.
+- **Status:** Accepted for Phase 3B. Local checks passed. The 00:14 live call failed before the confirmation. After D019, the 00:28 live call waited for the menu, kept holding after “Don’t hang up”, and spoke the confirmation through.
+
+---
+
+## 2026-12-27 — Gym confirmation delivery
+
+### D019 — Let the gym leg report speech immediately, and pause before hang-up
+
+- **Decision:** Keep the Phase 3B caller-leg settings and the wait for the full gym menu. Remove the 1800 ms `speechTimeout` from the gym Conversation Relay. After the mock gym speaks the confirmation, pause 3 seconds before hang-up. Sidecar still reports success only after it hears the cancellation.
+- **Why:** On the 00:14 live check, the gym hung up right after the confirmation line. The extra gym-leg wait meant those last words never reached Sidecar, so a finished cancellation was reported as a failed call.
+- **Alternatives considered:** Keep the gym-leg wait and only add the pause; treat a hang-up after hold as success without hearing the confirmation; switch the judged demo to a live company line.
+- **Status:** Accepted. The 00:28 live retest heard the gym cancellation and Sidecar reported the confirmation code.
+
+---
+
+## 2026-12-27 — Natural companion call
+
+### D017 — Make the live companion call easier and more honest
+
+- **Decision:** Phase 3A keeps the two-call mock-gym path. The greeting tells the caller they can talk to Sidecar while the gym call runs. Clear cancel requests start the gym call without a set phrase. A vague gym mention asks for confirmation first. “Don’t hang up” and “keep going” get a canned stay-on-hold reply. If Gemini invents a person on the mock gym line, Sidecar replaces that reply with the true hold status.
+- **Why:** Judges need to hear a natural companion call. On the 01:14 live check, “Don’t hang up” produced “holding for an agent”, and the mock gym has no agent. A stiff start phrase also made the call feel like a test script.
+- **Alternatives considered:** Keep the exact start phrase; let Gemini handle every hold reply; add live company calls; jump straight to judge hardening.
+- **Status:** Accepted for Phase 3A. Live check passed on 2026-12-27 at 00:06 and 00:08. The caller started with ordinary words, asked status during the hold, and heard an honest reply with no invented agent. “Don’t hang up” arrived after the cancellation, so the canned keep-holding line was not heard on that live call. Stop still worked on the second call, including the mishear “Stop the Zoom call”.
+
+---
+
 ## 2026-12-26 — Automatic call logs
 
 ### D015 — Sidecar writes the conversation log when a call ends

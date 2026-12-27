@@ -1,13 +1,13 @@
 # Roadmap
 
-Last updated: 2026-12-26
+Last updated: 2026-12-27
 
 | Phase | Name | Status | Gate |
 |---|---|---|---|
 | 0 | Foundation (name, license, docs, git) | **Done** (v0.0.1) | Approved 2026-12-17 |
 | 1 | App scaffold + Conversation Relay hello | **Done** (v0.1.0) | Approved 2026-12-17 |
 | 2 | Mock IVR + outbound tools | **Live-verified, including stop handling** | Approved 2026-12-25 |
-| 3 | End-to-end demo path + minimal UI | Pending | Needs approval |
+| 3 | Natural companion demo path | **3C live-checked** | 3A live-checked 2026-12-27; 3B approved 2026-12-27; 3C live-checked 2026-12-27 |
 | 4 | Submission pack (video script, Devpost checklist, architecture polish) | Pending | Needs approval |
 
 ---
@@ -61,10 +61,27 @@ Last updated: 2026-12-26
 
 ---
 
-## Phase 3 — Demo path (preview)
+## Phase 3 — Natural companion demo path
 
-- One happy path end to end, with natural error handling.  
+- [x] 3A: natural greeting, easier cancel start, honest hold conversation
+- [x] 3A live check on 2026-12-27: ordinary cancel, status during hold, no invented agent, stop still works
+- [x] 3B: caller-leg turn detection, hints already started in 3A, echo filtering, wait for the full gym menu
+- [x] 3B live check on 2026-12-27 at 00:28: menu wait, keep-holding, confirmation spoken through
+- [x] 3C: signatures, silence re-prompt, reconnect, gym-call time limit
+- [x] 3C live check on 2026-12-27 at 00:53 and 00:54: signed gym cancel, then silence re-prompt and hang-up
 - Thin status UI optional.
+
+**Exit criteria for 3A:** A caller can start the gym task in ordinary words, stay talking during the hold, and hear an honest status with no invented agent.
+
+Live notes: on the 00:06 call, “Don’t hang up” arrived after the cancellation, and the first result announcement was interrupted. On the 00:08 call, stop landed during the menu announcement rather than the hold.
+
+**Exit criteria for 3B:** The caller can finish a sentence, the confirmation is spoken through, and Sidecar waits for the gym menu before pressing 1.
+
+Live notes: the 00:14 call failed because the gym confirmation never arrived. After D019, the 00:28 call passed. The 00:29 and 00:31 calls ended when the caller hung up during the hold. The 00:32 call stopped the gym call during the hold, and Sidecar stayed with the caller.
+
+**Exit criteria for 3C:** Unsigned Twilio traffic is rejected, a silent caller is re-prompted, a dropped socket can reconnect, and a gym call that runs too long is stopped cleanly.
+
+Live notes: the 00:53 call passed with signatures on. Sidecar heard the cancel request, waited for the gym menu, held, and reported the demo confirmation. The 00:54 call stayed silent, heard “Are you still there?”, then hung up after a second silence. Reconnect and the 70-second gym timeout were not dropped or expired on these live calls.
 
 ---
 

@@ -5,8 +5,12 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-_MENU = re.compile(
-    r"press\s*(?:1|one)|for membership|membership",
+_PRESS_ONE = re.compile(
+    r"press\s*(?:1|one)|for membership",
+    re.IGNORECASE,
+)
+_MENU_COMPLETE = re.compile(
+    r"press\s*(?:2|two)|billing",
     re.IGNORECASE,
 )
 _HOLD = re.compile(r"\bhold\b", re.IGNORECASE)
@@ -22,6 +26,7 @@ class NavAction:
     spoken_to_user: str | None = None
     done: bool = False
     stage: str | None = None
+    wait_for_menu: bool = False
 
 
 class GymNavigator:
@@ -32,6 +37,8 @@ class GymNavigator:
         self.on_hold = False
         self.done = False
         self.heard_confirmation_code = False
+        self.heard_menu = ""
+        self.waiting_for_menu = False
 
     def on_prompt(self, text: str) -> NavAction:
         heard = (text or "").strip()
@@ -40,6 +47,7 @@ class GymNavigator:
 
         if _SUCCESS.search(heard):
             self.done = True
+            self.waiting_for_menu = False
             self.heard_confirmation_code = bool(
                 re.search(r"confirmation code|four eight two one|four eight two", heard, re.I)
             )
@@ -47,15 +55,33 @@ class GymNavigator:
 
         if _HOLD.search(heard) and not self.on_hold:
             self.on_hold = True
+            self.waiting_for_menu = False
             return NavAction(stage="holding", spoken_to_user="hold")
 
-        if _MENU.search(heard) and not self.on_hold:
-            first_press = not self.pressed
-            self.pressed = True
-            return NavAction(
-                digits="1",
-                stage="menu",
-                spoken_to_user="menu" if first_press else None,
-            )
+        if self.on_hold:
+            return NavAction()
+
+        if _PRESS_ONE.search(heard) or _MENU_COMPLETE.search(heard) or self.waiting_for_menu:
+            self.heard_menu = f"{self.heard_menu} {heard}".strip()
+            if _PRESS_ONE.search(self.heard_menu) and _MENU_COMPLETE.search(self.heard_menu):
+                return self.press_menu_now()
+            if _PRESS_ONE.search(self.heard_menu) and not self.pressed:
+                self.waiting_for_menu = True
+                return NavAction(stage="menu", wait_for_menu=True)
 
         return NavAction()
+
+    def press_menu_now(self) -> NavAction:
+        """Press 1 after the full menu, or after the short wait for a missing fragment."""
+        if self.pressed or self.on_hold or self.done:
+            return NavAction()
+        if not _PRESS_ONE.search(self.heard_menu):
+            return NavAction()
+        first_press = not self.pressed
+        self.pressed = True
+        self.waiting_for_menu = False
+        return NavAction(
+            digits="1",
+            stage="menu",
+            spoken_to_user="menu" if first_press else None,
+        )

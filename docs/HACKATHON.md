@@ -49,9 +49,9 @@ Update this file as items complete. Do not mark done until actually done.
 
 | Criterion | How Sidecar aims to score | Status |
 |---|---|---|
-| Technological Implementation | CR + LLM + real tools; non-trivial | Phase 2 tools built; live test pending |
-| Design | Natural user-leg call; errors handled | Phase 1 live; Phase 2 companion updates built |
-| Potential Impact | Evidence-backed hold/menu pain | Evidence ready; demo pending live gym path |
+| Technological Implementation | CR + LLM + real tools; non-trivial | Phase 2 live-verified; Phase 3A live-checked; Phase 3B happy path live-checked; Phase 3C live-checked |
+| Design | Natural user-leg call; errors handled | Phase 3C live-checked; silence re-prompt and hang-up passed |
+| Potential Impact | Evidence-backed hold/menu pain | Evidence ready; mock gym path live-verified |
 | Innovation/Idea | Consumer sidecar, not FAQ bot; honest vs B2B IVR tools | Positioning locked |
 | Presentation | Clear video + write-up | Not started |
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 HONEST_CAPABILITY = (
-    "I can call the demo gym line, stay with you, and report back. "
+    "I can call the demo gym, stay with you, and report back. "
     "I cannot look up company numbers or finish a real outside phone task yet."
 )
 
@@ -57,6 +57,22 @@ def _claims_unavailable(text: str) -> bool:
     return bool(_OVERCLAIM.search(remainder))
 
 
+_FALSE_LIVE_PERSON = re.compile(
+    r"\b("
+    r"agent"
+    r"|representative"
+    r"|live person"
+    r"|someone (?:is |has )?(?:on the line|answered|picked up)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
 def claims_live_task_stopped(text: str) -> bool:
     """True when a spoken reply claims a live gym call was stopped."""
     return bool(_FALSE_TASK_STOP.search(text or ""))
+
+
+def claims_live_person(text: str) -> bool:
+    """True when a spoken reply invents a person on the mock gym line."""
+    return bool(_FALSE_LIVE_PERSON.search(text or ""))

@@ -42,7 +42,14 @@ class GeminiSessions:
         self._fallback_model = fallback_model
         self._sessions: dict[str, _CallSession] = {}
 
-    def start(self, call_sid: str) -> None:
+    def start(self, call_sid: str, *, reconnect: bool = False) -> None:
+        if call_sid in self._sessions:
+            logger.info(
+                "Kept Gemini session call_sid=%s reconnect=%s",
+                call_sid,
+                reconnect,
+            )
+            return
         self._sessions[call_sid] = _CallSession(
             chat=self._new_chat(self._model),
             model=self._model,

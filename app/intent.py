@@ -1,4 +1,4 @@
-"""Deterministic caller phrases for the Phase 2 gym demo."""
+"""Deterministic caller phrases for the Sidecar gym demo."""
 
 from __future__ import annotations
 
@@ -27,6 +27,15 @@ _KEEP_TASK = re.compile(
     r"(?:hang up|stop(?: the| this| that| my)?(?: \w+)? call|stop calling|stop the gym|cancel that)\b",
     re.IGNORECASE,
 )
+_KEEP_GOING = re.compile(
+    r"\b("
+    r"keep going"
+    r"|keep waiting"
+    r"|stay on(?: the)?(?: gym)?(?: line| call)?"
+    r"|carry on"
+    r")\b",
+    re.IGNORECASE,
+)
 _STATUS = re.compile(
     r"\b("
     r"status"
@@ -40,6 +49,23 @@ _STATUS = re.compile(
     r")\b",
     re.IGNORECASE,
 )
+_YES = re.compile(
+    r"\b("
+    r"yes"
+    r"|yeah"
+    r"|yep"
+    r"|please do"
+    r"|go ahead"
+    r"|do it"
+    r"|do that"
+    r"|that(?:'s| is) right"
+    r")\b",
+    re.IGNORECASE,
+)
+_NO = re.compile(
+    r"\b(no|nope|not now|don['’]?t|do not)\b",
+    re.IGNORECASE,
+)
 
 
 def wants_gym_cancel(text: str) -> bool:
@@ -49,9 +75,14 @@ def wants_gym_cancel(text: str) -> bool:
 
 def wants_stop_task(text: str) -> bool:
     value = text or ""
-    if _KEEP_TASK.search(value):
+    if wants_keep_task(value):
         return False
     return bool(_STOP.search(value))
+
+
+def wants_keep_task(text: str) -> bool:
+    value = text or ""
+    return bool(_KEEP_TASK.search(value) or _KEEP_GOING.search(value))
 
 
 def wants_status(text: str) -> bool:
@@ -64,6 +95,8 @@ _RECHECK = re.compile(
     r"|call (?:the gym )?again"
     r"|confirm with the gym"
     r"|check with the gym"
+    r"|try the gym again"
+    r"|try again"
     r")\b",
     re.IGNORECASE,
 )
@@ -71,3 +104,23 @@ _RECHECK = re.compile(
 
 def wants_recheck(text: str) -> bool:
     return bool(_RECHECK.search(text or ""))
+
+
+def wants_gym_help(text: str) -> bool:
+    value = text or ""
+    if (
+        wants_gym_cancel(value)
+        or wants_stop_task(value)
+        or wants_keep_task(value)
+        or wants_status(value)
+        or wants_recheck(value)
+    ):
+        return False
+    return bool(_GYM.search(value))
+
+
+def wants_yes(text: str) -> bool:
+    value = text or ""
+    if _NO.search(value) and not _YES.search(value):
+        return False
+    return bool(_YES.search(value))
