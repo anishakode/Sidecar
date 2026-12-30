@@ -6,6 +6,24 @@ Versioning: [Semantic Versioning](https://semver.org/) (MAJOR.MINOR.PATCH).
 
 ## [Unreleased]
 
+### Phase 4B — live dashboard (live-tested 2026-12-30)
+
+#### Added
+
+- View-only live dashboard (`/dashboard`, `app/dashboard.py`, `app/dashboard.html`) showing the caller's conversation, the current step, and the company conversation side by side.
+- Key presses, safety-check corrections, the open question, the result and reference, and the text receipt status on the dashboard.
+- A picker for the last five calls.
+- New optional setting: `DASHBOARD_TOKEN`. The private link is saved in `logs/dashboard-link.txt`.
+- Emulator scenarios for a long corrected answer and for an offer that overtakes an open question.
+
+#### Fixed
+
+- Sam and Priya no longer interrupt while Sidecar is still speaking, and join speech that follows right after an interruption.
+- A corrected name or birthday is no longer treated as a repeat of the earlier wrong one.
+- When the company moves on to an offer or pickup choice while another question is open, Sidecar drops the old question and tells the caller the full choice.
+- After rejected details, Sidecar asks for the corrected details instead of a yes or no.
+- The dashboard says the caller hung up when a call ends before the task finishes.
+
 ### Phase 4B — Riverside Pharmacy and a shared brain (live-tested 2026-12-30)
 
 #### Added

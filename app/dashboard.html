@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Sidecar live</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0b1020; --panel: #121a2e; --line: #24304d; --text: #e8edf8; --muted: #93a0bd;
+    --you: #5ec8ff; --sidecar: #a78bfa; --company: #fbbf24; --ok: #34d399; --bad: #f87171; --warn: #fb923c;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--text); font: 15px/1.45 "Segoe UI", system-ui, sans-serif; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 14px; padding: 14px 22px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: .2px; }
+  h1 span { color: var(--sidecar); }
+  .pill { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 99px; background: #1d2742; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+  .pill.live { background: rgba(52,211,153,.15); color: var(--ok); }
+  .pill.live::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 6px; animation: pulse 1.4s infinite; }
+  .pill.off { background: rgba(248,113,113,.15); color: var(--bad); }
+  @keyframes pulse { 50% { opacity: .3; } }
+  .spacer { flex: 1; }
+  .clock { font-variant-numeric: tabular-nums; color: var(--muted); }
+  select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 13px; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0,1fr) 320px minmax(0,1fr); gap: 16px; padding: 16px 22px 20px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; display: flex; flex-direction: column; min-height: 0; }
+  section h2 { margin: 0; padding: 13px 16px; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); border-bottom: 1px solid var(--line); }
+  .feed { flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .turn { max-width: 88%; padding: 8px 12px; border-radius: 12px; background: #1a2440; overflow-wrap: anywhere; }
+  .turn .who { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; margin-bottom: 2px; }
+  .turn .who time { font-weight: 400; color: var(--muted); margin-left: 6px; text-transform: none; }
+  .turn .note { font-size: 12px; color: var(--muted); margin-top: 4px; font-style: italic; }
+  .caller { align-self: flex-start; border-left: 3px solid var(--you); } .caller .who { color: var(--you); }
+  .company { align-self: flex-start; border-left: 3px solid var(--company); } .company .who { color: var(--company); }
+  .sidecar, .to_company { align-self: flex-end; background: #241f45; border-right: 3px solid var(--sidecar); }
+  .sidecar .who, .to_company .who { color: var(--sidecar); }
+  .press { align-self: flex-end; background: transparent; border: 1px dashed var(--sidecar); font-family: Consolas, monospace; }
+  .press .who { color: var(--sidecar); font-family: "Segoe UI", system-ui, sans-serif; }
+  .event { align-self: center; background: transparent; color: var(--muted); font-size: 12px; padding: 0; text-align: center; }
+  .guard { align-self: stretch; max-width: none; background: rgba(251,146,60,.1); border: 1px solid rgba(251,146,60,.45); font-size: 13px; }
+  .guard .who { color: var(--warn); }
+  .middle { padding: 12px 16px; gap: 10px; overflow-y: auto; }
+  .middle > * { flex: none; }
+  .card-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-bottom: 4px; }
+  .company-name { font-size: 20px; font-weight: 700; }
+  .goal { color: var(--muted); }
+  ol { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; align-items: center; gap: 10px; padding: 2px 0; color: var(--muted); }
+  li i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line); flex: none; }
+  li.past { color: var(--text); } li.past i { background: var(--ok); border-color: var(--ok); }
+  li.now { color: var(--text); font-weight: 700; } li.now i { background: var(--sidecar); border-color: var(--sidecar); box-shadow: 0 0 0 4px rgba(167,139,250,.25); }
+  li.fail { color: var(--bad); font-weight: 700; } li.fail i { background: var(--bad); border-color: var(--bad); }
+  .box { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; background: #0f1628; overflow-wrap: anywhere; }
+  .box.ask { border-color: var(--you); background: rgba(94,200,255,.08); }
+  .box.done { border-color: var(--ok); background: rgba(52,211,153,.08); }
+  .box.bad { border-color: var(--bad); background: rgba(248,113,113,.08); }
+  .ref-row { display: flex; align-items: baseline; gap: 12px; margin-top: 6px; }
+  .ref-row .card-title { margin: 0; }
+  .ref { font: 700 26px Consolas, monospace; letter-spacing: 6px; color: var(--ok); }
+  .sms { white-space: pre-wrap; font-size: 13px; margin-top: 6px; }
+  .stats { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; text-align: center; }
+  .stats div { background: #0f1628; border: 1px solid var(--line); border-radius: 10px; padding: 5px 4px; font-size: 11px; color: var(--muted); }
+  .stats b { display: block; font-size: 18px; color: var(--text); }
+  .empty { margin: auto; color: var(--muted); text-align: center; max-width: 420px; padding: 30px; }
+  [hidden] { display: none !important; }
+  @media (max-width: 1000px) {
+    main { grid-template-columns: minmax(0, 1fr); overflow-y: auto; padding: 12px; }
+    select { max-width: 100%; }
+    .middle { order: -1; overflow: visible; }
+    section { min-height: auto; }
+    .feed { max-height: 55vh; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Side<span>car</span> live</h1>
+  <span id="state" class="pill">Connecting</span>
+  <span id="clock" class="clock"></span>
+  <span class="spacer"></span>
+  <select id="picker" aria-label="Choose a call" hidden></select>
+</header>
+<div id="empty" class="empty">Waiting for a call. Phone Sidecar and both sides of the call will appear here.</div>
+<main id="board" hidden>
+  <section><h2>Caller and Sidecar</h2><div id="caller" class="feed"></div></section>
+  <section class="middle" id="middle"></section>
+  <section><h2 id="companyTitle">Sidecar and the company</h2><div id="company" class="feed"></div></section>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+  let token = location.hash.slice(1);
+  try { if (token) sessionStorage.setItem("sidecar", token); else token = sessionStorage.getItem("sidecar") || ""; } catch (e) {}
+  const STEPS = [["dialing", "Dialing"], ["menu", "Phone menu"], ["holding", "On hold"], ["talking", "Talking to staff"], ["done", "Done"]];
+  const ORDER = { starting: 0, dialing: 0, calling: 1, menu: 1, holding: 2, talking: 3, done: 4 };
+  let calls = [], chosen = "", lastKey = "", shown = "";
+
+  function setState(text, cls) { const s = $("state"); s.textContent = text; s.className = "pill " + (cls || ""); }
+  function block(title, body, cls) { const w = el("div"); w.append(el("div", "card-title", title)); const b = el("div", "box " + (cls || ""), body); w.append(b); return [w, b]; }
+
+  function feed(id, turns, fresh, placeholder) {
+    const box = $(id);
+    const atEnd = fresh || box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+    const nodes = [];
+    let prev = null;
+    for (const t of turns) {
+      if (prev && prev.kind === t.kind && t.kind === "company" && prev.who === t.who && !prev.note && !t.note) { prev.body.textContent += " " + t.text; continue; }
+      const n = el("div", "turn " + t.kind);
+      if (t.kind !== "event") {
+        const label = { caller: "Caller", sidecar: "Sidecar", to_company: "Sidecar", press: "Keypad", guard: "Safety check stepped in" }[t.kind] || t.who;
+        const who = el("div", "who", label); who.append(el("time", "", t.at)); n.append(who);
+      }
+      const body = el("div", "", t.text); n.append(body);
+      if (t.note) n.append(el("div", "note", t.note));
+      nodes.push(n); prev = { kind: t.kind, who: t.who, note: t.note, body };
+    }
+    if (!nodes.length) nodes.push(el("div", "turn event", placeholder));
+    box.replaceChildren(...nodes);
+    if (atEnd) box.scrollTop = box.scrollHeight;
+  }
+
+  function middle(c) {
+    const m = $("middle"), t = c.task || {}, out = [];
+    const head = el("div");
+    head.append(el("div", "card-title", "Task"));
+    head.append(el("div", "company-name", t.company || "No task yet"));
+    head.append(el("div", "goal", t.goal ? "Caller wants to " + t.goal.replace(/\byour\b/g, "their") : "Waiting for the caller's request"));
+    out.push(head);
+    if (t.stage) {
+      const list = el("ol"), failed = t.stage === "failed" || t.stage === "stopped";
+      const step = (cls, label) => { const li = el("li", cls); li.append(el("i"), el("span", "", label)); list.append(li); };
+      const asking = t.stage === "asking";
+      const reached = t.person_seen ? 3 : t.held ? 2 : 1;
+      const at = failed || asking ? reached : (ORDER[t.stage] ?? 0);
+      STEPS.forEach(([key, label], i) => {
+        if (key === "holding" && !t.held && at > 2) return;
+        if (failed && i > at) return;
+        const cls = i < at || (i === at && (failed || asking || t.stage === "done")) ? "past" : i === at ? "now" : "";
+        step(cls, key === "talking" && t.person ? "Talking to " + t.person : label);
+        if (asking && i === at) step("now", "Waiting for the caller");
+      });
+      if (failed) step("fail", t.stage === "stopped" ? "Stopped" : "Did not finish");
+      out.push(list);
+      if (t.question) out.push(block("Question for the caller", t.question, "ask")[0]);
+      else if (t.stage === "done") {
+        const [w, b] = block("Result", t.result, "done");
+        if (t.reference) { const r = el("div", "ref-row"); r.append(el("span", "card-title", "Reference"), el("span", "ref", t.reference)); b.append(r); }
+        out.push(w);
+      } else if (failed) out.push(block("Outcome", t.status, "bad")[0]);
+      else out.push(block("Latest", t.status)[0]);
+      const r = c.receipt || {};
+      if (r.status) {
+        const names = { sending: "Sending…", delivered: "Delivered", sent: "Sent", failed: "Not sent: " + r.reason };
+        const [w, b] = block("Text receipt", names[r.status] || r.status, r.status === "failed" ? "bad" : r.status === "delivered" ? "done" : "");
+        if (r.status !== "failed") b.append(el("div", "sms", r.body));
+        out.push(w);
+      }
+      const stats = el("div", "stats");
+      for (const [v, k] of [[c.asked, "Questions"], [c.gemini, "Gemini moves"], [c.guards, "Safety fixes"]]) { const d = el("div"); d.append(el("b", "", String(v)), document.createTextNode(k)); stats.append(d); }
+      out.push(stats);
+    }
+    m.replaceChildren(...out);
+  }
+
+  function render() {
+    const picker = $("picker");
+    const main = calls[0];
+    if (chosen && !calls.some((x) => x !== main && x.id === chosen)) chosen = "";
+    picker.hidden = calls.length < 2;
+    const opts = calls.map((c) => c.id + (c.live ? "L" : "") + (c.task.company || "")).join();
+    if (picker.dataset.opts !== opts) {
+      picker.dataset.opts = opts;
+      const ordered = main ? [main, ...calls.filter((x) => x !== main)] : [];
+      picker.replaceChildren(...ordered.map((c, i) => { const o = el("option", "", (i ? "" : "Current · ") + c.started + " · " + (c.task.company || "No task") + (c.live ? " · live" : "")); o.value = i ? c.id : ""; return o; }));
+      picker.value = chosen;
+    }
+    const c = calls.find((x) => x.id === chosen) || main;
+    $("empty").hidden = !!c; $("board").hidden = !c;
+    if (!c) { setState("Ready"); $("clock").textContent = ""; return; }
+    setState(c.live ? "Live" : "Call ended", c.live ? "live" : "");
+    $("clock").textContent = Math.floor(c.seconds / 60) + ":" + String(c.seconds % 60).padStart(2, "0");
+    const key = JSON.stringify({ ...c, seconds: 0 });
+    if (key === lastKey) return;
+    lastKey = key;
+    $("companyTitle").textContent = "Sidecar and " + (c.task.company || "the company");
+    const fresh = shown !== c.id; shown = c.id;
+    feed("caller", c.turns.filter((t) => t.side === "caller"), fresh, "Nothing said yet.");
+    feed("company", c.turns.filter((t) => t.side === "company"), fresh, "The company call has not started.");
+    middle(c);
+  }
+
+  $("picker").addEventListener("change", (e) => { chosen = e.target.value; lastKey = ""; render(); });
+
+  async function poll() {
+    if (!token) { setState("Locked", "off"); $("empty").textContent = "Open the private dashboard link saved in logs/dashboard-link.txt."; return; }
+    try {
+      const res = await fetch("/dashboard/state", { headers: { Authorization: "Bearer " + token, "ngrok-skip-browser-warning": "1" }, cache: "no-store" });
+      if (res.status === 401) { setState("Locked", "off"); $("picker").hidden = true; $("clock").textContent = ""; $("board").hidden = true; $("empty").hidden = false; $("empty").textContent = "This dashboard link is not valid. Open the current link from logs/dashboard-link.txt."; return; }
+      if (!res.ok) throw new Error(res.status);
+      calls = (await res.json()).calls; render();
+    } catch (e) { setState("Reconnecting", "off"); }
+    setTimeout(poll, 1000);
+  }
+  window.addEventListener("hashchange", () => location.reload());
+  poll();
+})();
+</script>
+</body>
+</html>

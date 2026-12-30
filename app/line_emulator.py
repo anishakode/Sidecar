@@ -234,6 +234,7 @@ class Scenario:
     max_questions: int = 2
     company: str = "gym"
     slot: str = ""
+    relay_trouble: str = ""
 
 
 def _pharmacy(name: str, **changes: Any) -> Scenario:
@@ -275,6 +276,18 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario("stop during hold", stop_on_hold=True, expect="stopped"),
     Scenario("hang up during hold", hang_up_on_hold=True, expect="hung_up"),
     Scenario("line drops during hold", hang_up_on_hold=True, hang_up_abruptly=True, expect="hung_up"),
+    Scenario(
+        "long corrected answer",
+        details=(("Alex Morgan, 15th of March 1990.",), ("Sorry, it is Alex Morgan, 14th of March 1990.",)),
+        max_questions=3,
+        relay_trouble="long",
+    ),
+    Scenario(
+        "offer overtakes a question",
+        details=(("Alex Morgan, 15th of March 1990.",), ("Sorry, it is Alex Morgan, 14th of March 1990.",)),
+        max_questions=5,
+        relay_trouble="late",
+    ),
     _pharmacy("pharmacy refill"),
     _pharmacy("pharmacy today", details=(("4 8 2 9 1 3",),), decisions=("Today is fine.",), slot="this afternoon"),
     _pharmacy("pharmacy wrong number", details=(("482931.",), ("Sorry, 482913.",)), max_questions=3),
@@ -642,7 +655,12 @@ class CompanyCall:
                 if kind == "text":
                     token = str(message.get("token") or "")
                     self.record.sidecar_to_company.append(token)
-                    self.sidecar_voice.say(token)
+                    trouble = self.record.scenario.relay_trouble
+                    relays = [line for line in self.record.sidecar_to_company if "alex" in line.lower()]
+                    if trouble and len(relays) == 2 and relays[-1] == token:
+                        self.readers.append(asyncio.create_task(self._troubled_relay(token, trouble)))
+                    else:
+                        self.sidecar_voice.say(token)
                 elif kind == "sendDigits":
                     for digit in str(message.get("digits") or ""):
                         self.record.mark("Sidecar presses", digit)
@@ -658,6 +676,22 @@ class CompanyCall:
             return
         if not self.ended:
             await self.hangup("Sidecar's task socket closed")
+
+    async def _troubled_relay(self, token: str, trouble: str) -> None:
+        """A short apology reaches Sam first, and the corrected details follow much later."""
+        self.record.mark("emulator", f"{trouble} relay")
+        await self._to_sam("I apologize for the confusion.", False)
+        if trouble == "long":
+            await asyncio.sleep(0.6)
+            for _ in range(16):
+                await self._to_sam("The member's name", True)
+                await asyncio.sleep(0.5)
+        else:
+            for _ in range(300):
+                if sum(line.startswith("One moment please") for line in self.record.sidecar_to_company) >= 3:
+                    break
+                await asyncio.sleep(0.1)
+        await self._to_sam(token, False)
 
     # --- the gym's TwiML
 
@@ -929,6 +963,8 @@ class Caller:
             decision = self.decisions.pop(0) if len(self.decisions) > 1 else self.decisions[0]
             self.queue(lambda: self.say(decision))
             return
+        if self.scenario.relay_trouble == "late" and self.questions_seen > 2 and re.search(r"name|birth", lowered):
+            return
         if re.search(r"name|birth|details|find|prescription", lowered) and self.details:
             parts = self.details.pop(0) if len(self.details) > 1 else self.details[0]
             wants_name, wants_date = "name" in lowered, "birth" in lowered
@@ -1050,7 +1086,16 @@ def _check(record: CallRecord, server: Any) -> None:
     if record.sam_said and to_person and not re.search(r"\bAI\b", to_person[0]):
         fail(f"Sidecar's first words to Sam did not say it is an AI: {to_person[0]!r}")
     confused = [line for line in record.sam_said if "did not quite get that" in line or line.startswith("Sorry, I need the member")]
-    if confused:
+    if scenario.relay_trouble == "late":
+        if len(confused) != 1:
+            fail(f"Sam was confused {len(confused)} times, wanted exactly 1")
+        offers = [line for line in record.caller_heard if _is_offer_question(line)]
+        if not offers or offers[0].startswith("Sorry, do you want"):
+            fail("the caller was not told the full offer")
+        asked_again = sum(bool(re.search(r"name|birth", line, re.I)) for line in questions) > 2
+        if asked_again and not any(line.startswith("Never mind that") for line in offers):
+            fail("Sidecar did not move on from the old question to the full offer")
+    elif confused:
         fail(f"Sam could not follow Sidecar {len(confused)} times: {confused[0]!r}")
     if record.overlaps:
         fail(f"Sidecar talked over Sam {len(record.overlaps)} times: {record.overlaps[0]!r}")

@@ -29,6 +29,7 @@ class Turn:
     speaker: str
     text: str
     note: str = ""
+    kind: str = ""
 
 
 @dataclass
@@ -52,8 +53,11 @@ class CallLog:
     gemini_decisions: int = 0
     guard_fixes: int = 0
     written_path: Path | None = None
+    ended_at: datetime | None = None
+    task: dict = field(default_factory=dict)
+    receipt: dict = field(default_factory=dict)
 
-    def add(self, speaker: str, text: str, note: str = "", when: datetime | None = None) -> None:
+    def add(self, speaker: str, text: str, note: str = "", when: datetime | None = None, kind: str = "") -> None:
         cleaned = (text or "").strip()
         if not cleaned and not note:
             return
@@ -63,23 +67,24 @@ class CallLog:
                 speaker=speaker,
                 text=cleaned,
                 note=note.strip(),
+                kind=kind,
             )
         )
 
     def sidecar(self, text: str) -> None:
-        self.add("Sidecar", text)
+        self.add("Sidecar", text, kind="sidecar")
 
     def you(self, text: str) -> None:
-        self.add("You", text)
+        self.add("You", text, kind="caller")
 
     def gym(self, text: str) -> None:
-        self.add(self.company.title(), text)
+        self.add(self.company.title(), text, kind="company")
 
     def sidecar_to_gym(self, text: str) -> None:
-        self.add(f"Sidecar to {self.company}", text)
+        self.add(f"Sidecar to {self.company}", text, kind="press" if text.startswith("Pressed ") else "to_company")
 
     def action(self, text: str) -> None:
-        self.add("Sidecar", text.replace("the gym", f"the {self.company}").replace("The gym", f"The {self.company}"))
+        self.add("Sidecar", text.replace("the gym", f"the {self.company}").replace("The gym", f"The {self.company}"), kind="event")
 
     def decision(self, decision: object) -> None:
         action = getattr(decision, "action", "")
@@ -95,7 +100,7 @@ class CallLog:
             detail += f": {note}"
         if guard:
             detail += f". Guardrail: {guard}"
-        self.add("Sidecar decided", detail)
+        self.add("Sidecar decided", detail, kind="guard" if guard else "decision")
 
     def note_interrupt(self, heard: str) -> None:
         heard_text = (heard or "").strip()
@@ -197,6 +202,11 @@ class CallLogBook:
     def __init__(self, log_dir: Path | None = None) -> None:
         self.log_dir = log_dir or LOG_DIR
         self._by_sid: dict[str, CallLog] = {}
+        self._recent: list[CallLog] = []
+
+    def recent(self) -> list[CallLog]:
+        """The latest calls started, newest first, including ones that have ended."""
+        return list(reversed(self._recent))
 
     def start(self, call_sid: str) -> CallLog:
         existing = self._by_sid.get(call_sid)
@@ -205,6 +215,8 @@ class CallLogBook:
         log = CallLog(call_sid=call_sid, started_at=datetime.now())
         log.sidecar(WELCOME_GREETING)
         self._by_sid[call_sid] = log
+        self._recent.append(log)
+        del self._recent[:-5]
         return log
 
     def get(self, call_sid: str | None) -> CallLog | None:
@@ -219,6 +231,7 @@ class CallLogBook:
         if log.written_path is not None:
             return log.written_path
         log.you("Hung up.")
+        log.ended_at = datetime.now()
         try:
             path = self._write(log)
         except Exception:

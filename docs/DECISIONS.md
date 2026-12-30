@@ -5,6 +5,31 @@ Newest first. Do not delete old entries — mark superseded instead.
 
 ---
 
+## 2026-12-30 — Crossed speech on the company line
+
+### D036 — An offer replaces an outdated question to the caller
+
+- **Decision:** If the company moves on to an offer or pickup choice while the caller is still on an earlier question, Sidecar drops that question and any answer to it, and tells the caller the full choice. A corrected name or number does not count as a repeated sentence. Company staff wait while speech is still arriving.
+- **Why:** On a live call, Sam interrupted a corrected answer, and Sidecar then treated the caller's repeated details as an unclear offer decision.
+- **Alternatives considered:** Only fixing Sam's timing (leaves Sidecar exposed to the same crossing on any company line).
+- **Status:** Accepted. Tested with emulated calls. A live retest on 2026-12-30 completed the wrong-birthday-first cancellation.
+
+## 2026-12-30 — Phase 4B: live dashboard
+
+### D034 — The live dashboard is view-only and opened with a private link
+
+- **Decision:** `/dashboard` shows the caller's conversation on the left, the current step and result in the middle, and the company conversation on the right. The page only reads data. `/dashboard/state` needs a private token, which travels after `#` in the link and is sent in a request header. The link is written to the gitignored `logs/dashboard-link.txt`. The dashboard keeps the last five calls in memory and leaves out phone numbers.
+- **Why:** The dashboard shows what callers say, including personal details, so it must not be public. Keeping the token out of the URL path keeps it out of server and tunnel logs.
+- **Alternatives considered:** A public page (exposes callers); a WebSocket feed (more to maintain than polling once a second).
+- **Status:** Accepted. Live-checked on 2026-12-30.
+
+### D035 — Multilingual support waits until hosting and judge access are settled
+
+- **Decision:** Decide on multilingual support after the 4C hosting and judge-access decisions.
+- **Why:** A reliable, reachable demo for judges comes first.
+- **Alternatives considered:** Building multilingual support now.
+- **Status:** Accepted by the entrant on 2026-12-30.
+
 ## 2026-12-30 — Phase 4B: Riverside Pharmacy
 
 ### D031 — Each task is a description the shared brain follows

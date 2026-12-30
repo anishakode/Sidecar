@@ -64,6 +64,11 @@ _MISMATCH = re.compile(
     r"cannot verify|can'?t verify|check the details)\b",
     re.I,
 )
+_YES_NO_CHECK = re.compile(
+    r"\b(?:confirm|verify|is (?:that|this|it)|are (?:these|those|they|the)|(?:if|whether) (?:these|those|they|that|this|it|the))\b"
+    r"[^.?!]*\b(?:correct|right|accurate)\b|\b(?:confirm|verify) (?:if|whether|that|these|those|the|your)\b",
+    re.I,
+)
 _STILL_THERE = re.compile(r"\b(still there|are you there)\b", re.I)
 _REPEAT_ASK = re.compile(r"\b(sorry\?|pardon|say that again|repeat that|didn'?t catch|did not catch|come again)\b", re.I)
 _QUESTION_START = re.compile(
@@ -179,6 +184,7 @@ class TaskAgent:
     result_reference: str = ""
     repeat_asked: bool = False
     overtaken_question: str = ""
+    replaced_questions: int = 0
     heard_mark: int = 0
     stalled_mark: int | None = None
     relay_parts: list[str] = field(default_factory=list)
@@ -210,6 +216,10 @@ class TaskAgent:
             self.awaiting_question = ""
             return self._apply(Decision("fail", "ended", note="the phone system ended the call"))
         if self.awaiting_question:
+            if self.offer_overtakes_question():
+                if self.company_turn_complete(self._since_sidecar()):
+                    return self._move_on_to_offer()
+                return Decision("wait", "person", note="waiting for the rest of the offer")
             if _STILL_THERE.search(text):
                 return self._apply(Decision("say", "person", say=STILL_HERE_TO_COMPANY, note="still waiting on the client"))
             return Decision("wait", "person" if self.person_seen else "unclear", note="waiting for the client's answer")
@@ -224,6 +234,8 @@ class TaskAgent:
 
     def on_company_silence(self) -> Decision:
         """The company has said nothing for a while after a person answered."""
+        if not self.finished and self.offer_overtakes_question():
+            return self._move_on_to_offer()
         if self.finished or self.awaiting_question or not self.person_seen:
             return Decision("wait", note="silence needs nothing")
         if self.result_outcome:
@@ -260,6 +272,8 @@ class TaskAgent:
             self.entry_digits = digits
             return self._decide("client")
         if self.open_offer and not self.offer_decided:
+            if not self.is_offer_question(question):
+                return self._move_on_to_offer()
             choice = self._read_choice(text)
             if not choice:
                 again = Decision(
@@ -286,6 +300,23 @@ class TaskAgent:
             follow_up.tell_company_to_hold = False
             return self._apply(follow_up)
         return self._decide("client")
+
+    def offer_overtakes_question(self) -> bool:
+        """The company moved on to an offer while the client was still on an earlier question."""
+        return bool(
+            self.awaiting_question
+            and self.open_offer
+            and not self.offer_decided
+            and not self.result_outcome
+            and not self.is_offer_question(self.awaiting_question)
+        )
+
+    def _move_on_to_offer(self) -> Decision:
+        self.relay_parts.clear()
+        self.followed_up = False
+        self.replaced_questions += 1
+        question = f"Never mind that, they have moved on. {self._offer_question()}"
+        return self._apply(Decision("ask_user", "person", question=question, note="the company moved on to an offer"))
 
     def is_offer_question(self, question: str) -> bool:
         return bool(question) and question == self.offer_question
@@ -490,8 +521,11 @@ class TaskAgent:
 
     def _times_said(self, say: str) -> int:
         said = _plain(say)
+        facts = _facts(say)
         return sum(
-            1 for role, text in self.transcript if role == "YOU" and SequenceMatcher(None, said, _plain(text)).ratio() >= 0.8
+            1
+            for role, text in self.transcript
+            if role == "YOU" and _same_facts(facts, _facts(text)) and SequenceMatcher(None, said, _plain(text)).ratio() >= 0.8
         )
 
     def _guard_rules(self, trigger: str, avoid: str = "") -> Decision:
@@ -808,9 +842,37 @@ class TaskAgent:
                     Decision("say", "person", say=self.goal.opening_line, note="introduce ourselves first"),
                     "asked the client before the company asked for anything",
                 )
+            choice = self.goal.choice
+            if (
+                choice
+                and choice.kind == "offer"
+                and self.open_offer
+                and not self.offer_decided
+                and decision.source == "gemini"
+                and not re.search(choice.repeat, question, re.I)
+                and not self._choice_heard(question)
+            ):
+                return self._replace(
+                    decision,
+                    Decision("ask_user", "person", question=self._offer_question(), note="offer needs the client's decision"),
+                    "question did not tell the client about the offer",
+                )
             if self.options and self.open_offer and not self.offer_decided and decision.source == "gemini":
                 if not all(option in question.lower() for option in self.options):
                     return self._replace(decision, self._rules(trigger), "question did not give the client both choices")
+            if (
+                decision.source == "gemini"
+                and trigger == "company"
+                and self.person_seen
+                and _MISMATCH.search(self.recent_company())
+                and not (self.open_offer and not self.offer_decided)
+                and _YES_NO_CHECK.search(question)
+            ):
+                return self._replace(
+                    decision,
+                    Decision("ask_user", "person", question=self.goal.mismatch_question, note="verification failed"),
+                    "question asked for a yes or no instead of the corrected details",
+                )
             decision.question = question
 
         if decision.action == "done":
@@ -1026,6 +1088,23 @@ _NOT_NAME_WORDS = frozenset(
     "i i'm am me yes no yeah okay ok sure not don't do know sorry please thanks thank you "
     "that this was what is their his her member client details st nd rd th".split()
 )
+
+
+def _facts(text: str) -> tuple[object, frozenset[str], frozenset[str]]:
+    names = {word.lower() for pair in _NAME_PAIR.findall(text or "") for word in pair.split()}
+    for match in _NAME_INTRO.finditer(text or ""):
+        names.update(match.group(1).lower().split())
+    names -= _SAFE_CAPITALS | _NOT_NAME_WORDS | set(MONTHS)
+    return parse_date(text), frozenset(number_tokens(text)), frozenset(names)
+
+
+def _same_facts(a: tuple[object, frozenset[str], frozenset[str]], b: tuple[object, frozenset[str], frozenset[str]]) -> bool:
+    """False when one sentence corrects the date, a number, or the name in the other."""
+    if a[0] and b[0] and a[0] != b[0]:
+        return False
+    if a[1] and b[1] and not (a[1] <= b[1] or b[1] <= a[1]):
+        return False
+    return not (a[2] and b[2] and not (a[2] <= b[2] or b[2] <= a[2]))
 
 
 def _is_non_answer(text: str) -> bool:

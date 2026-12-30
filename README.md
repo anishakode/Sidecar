@@ -4,7 +4,7 @@
 **Track:** Track 1 — The Voice AI Agent  
 **Stack:** Python + FastAPI + Twilio Conversation Relay + Google Gemini (free tier)  
 **License:** MIT  
-**Status:** Phase 4B — pharmacy live-tested on 2026-12-30; Phase 4A live-verified on 2026-12-29 and 2026-12-30
+**Status:** Phase 4B — pharmacy and live dashboard live-tested on 2026-12-30; Phase 4A live-verified on 2026-12-29 and 2026-12-30
 
 Sidecar is a **consumer phone helper**. You call Sidecar and stay on the line. Sidecar phones the company on a second call, gets through the menus and the hold, and talks to the representative. Whenever the company needs something only you can answer, such as your date of birth or whether to take a retention offer, Sidecar asks you by voice and passes your answer on. You never speak to the company, and you still make every decision. When it is done, you hear the reference and get it by text.
 
@@ -70,6 +70,7 @@ Edit `.env`:
 - `REP_TTS_VOICE` — Sam's voice, default `en-US-Journey-F`
 - `GYM_SHUFFLE_MENUS` — default `true`; shuffles both companies' menu keys per call
 - `SMS_RECEIPTS` / `SMS_FROM` — text receipt, default on, sent from `Sidecar` (does not reach US numbers)
+- `DASHBOARD_TOKEN` — optional fixed dashboard key of 16+ characters; empty makes a new one on each start
 
 ### Run
 
@@ -80,6 +81,8 @@ ngrok http 8080
 ```
 
 Health check: `http://localhost:8080/health`
+
+Live dashboard: open the private link saved in `logs/dashboard-link.txt` when the server starts. It shows both sides of the call as it happens. Keep the link private, because it shows what callers say.
 
 ### Twilio webhooks
 
@@ -157,9 +160,9 @@ The emulator runs the real server and plays the caller, the gym's phone tree, an
 
 **Phase 4A is built**: 89 unit tests pass, and the rule-based brain passes 400 of 400 simulated gym calls (300 with speech-to-text noise). Live phone calls on 2026-12-29 and 2026-12-30 completed a cancellation and an accepted offer, and both delivered the text receipt.
 
-**Phase 4B is in progress**: Riverside Pharmacy and the shared brain are built, and a live pharmacy call on 2026-12-30 booked a refill and delivered the text receipt.
+**Phase 4B is built**: Riverside Pharmacy, the shared brain, and the live split-screen dashboard. Live calls on 2026-12-30 booked a pharmacy refill and completed a gym cancellation after a wrong birthday, and both delivered the text receipt.
 
-**Then:** a live split-screen dashboard. Phase 5 is the submission pack.
+**Then:** Phase 4C hardening. Phase 5 is the submission pack.
 
 ---
 

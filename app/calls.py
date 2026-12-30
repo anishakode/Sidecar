@@ -43,6 +43,8 @@ class TaskSession:
     cancellation_complete: bool = False
     result_line: str = ""
     caller_number: str = ""
+    spoken_replacements: int = 0
+    answered_for: int = 0
 
     @property
     def active(self) -> bool:
@@ -121,6 +123,7 @@ class CallHub:
         self.note(session, "asking", question, kind="question")
 
     def answer(self, session: TaskSession, text: str) -> None:
+        session.answered_for = session.agent.replaced_questions
         session.pending_question = ""
         session.stage = "talking"
         session.spoken = f"I passed your answer on, and I am still talking to the {session.agent.goal.short}."

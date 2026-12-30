@@ -1,6 +1,6 @@
 # Architecture
 
-Status: **Phase 4A live-verified on 2026-12-29 and 2026-12-30. Phase 4B pharmacy live-tested on 2026-12-30.** Phase 3 (signatures, silence handling, reconnect) is unchanged underneath.  
+Status: **Phase 4A live-verified on 2026-12-29 and 2026-12-30. Phase 4B pharmacy and live dashboard live-tested on 2026-12-30.** Phase 3 (signatures, silence handling, reconnect) is unchanged underneath.  
 If implementation diverges, update this file in the same change set.
 
 ---
@@ -55,7 +55,8 @@ Guardrails then check the move against what was actually heard:
 | No stalling | Gemini cannot drop a caller's answer, skip a confirmed result, or give up without cause |
 | AI disclosure | The first words to a person always say Sidecar is an AI assistant |
 | No premature questions | Sidecar cannot ask the caller anything before the company asks for something |
-| Caller decides offers | Any speech while an offer is open becomes a question to the caller |
+| Caller decides offers | Any speech while an offer is open becomes a question to the caller. An offer that arrives during an earlier question replaces that question |
+| Corrected details | A corrected name or number is not a repeat, and rejected details are asked for again in a way that invites a correction |
 | Decision matches the caller | Code reads the caller's choice (`app/offers.py`), asks again if it is unclear, and replaces relayed speech that says anything else |
 | Keypad numbers | A number typed for the phone system is exactly the digits the caller gave |
 | Honest result | `done` needs a heard confirmation; the reported reference is the one heard, and a missing reference is asked for once, never guessed |
@@ -88,6 +89,12 @@ Demo prescription number: **482913**.
 ## Text receipt (`app/sms.py`)
 
 After the result, Sidecar texts the caller's number (from the Conversation Relay setup message) with the outcome, reference, and the caller's offer decision or pickup time. Sender: `SMS_FROM`, default alphanumeric `Sidecar`, because the Twilio numbers are voice-only. Alphanumeric senders do not reach US or Canadian numbers. The receipt fits in one message. Sidecar waits up to 6 seconds for delivery and says the text was sent only once it is delivered; otherwise it says the text is on its way.
+
+---
+
+## Live dashboard (`app/dashboard.py`, `app/dashboard.html`)
+
+A view-only page at `/dashboard`. It polls `/dashboard/state` once a second and draws from the same in-memory call log and `CallHub` session the call uses. Left: caller and Sidecar. Middle: the task, its steps, the open question, the result and reference, and the text receipt. Right: Sidecar and the company, including key presses and safety-check corrections. The last five calls stay available until the server restarts.
 
 ---
 
@@ -125,6 +132,7 @@ python -m app.line_emulator --noise --runs 2 --parallel 30
 | `/pharmacy`, `/pharmacy/menu`, `/pharmacy/choose`, `/pharmacy/entry` | Pharmacy phone tree |
 | `/ws/pharmacist` | Priya, the scripted pharmacist |
 | `CallHub` | Bridge: updates to the caller, answers to the company line |
+| `/dashboard`, `/dashboard/state` | Private, view-only live dashboard |
 | Call log | Every turn, decision, guardrail change, and the reference check, written on hang-up |
 
 **Locked:** Python + FastAPI + Gemini free tier + Conversation Relay.
@@ -153,6 +161,7 @@ python -m app.line_emulator --noise --runs 2 --parallel 30
 - Webhooks and every Conversation Relay socket require a valid Twilio signature. Health and `/` stay unsigned.
 - The outbound call only dials the configured gym or pharmacy number and has a Twilio time limit.
 - Logs mask caller numbers for text receipts.
+- Dashboard data needs a private token sent in a request header. The page inserts call text as plain text and sends a strict content security policy.
 
 ---
 

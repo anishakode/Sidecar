@@ -8,7 +8,7 @@ Last updated: 2026-12-30
 | 1 | App scaffold + Conversation Relay hello | **Done** (v0.1.0) | Approved 2026-12-17 |
 | 2 | Mock IVR + outbound tools | **Live-verified, including stop handling** | Approved 2026-12-25 |
 | 3 | Natural companion demo path | **Done** (committed `ce33978`) | 3A, 3B, 3C live-checked 2026-12-27 |
-| 4 | Sidecar 2.0: live two-call agent | **4A done and live-verified; 4B in progress** | Plan approved 2026-12-27 |
+| 4 | Sidecar 2.0: live two-call agent | **4A and 4B done and live-verified; 4C next** | Plan approved 2026-12-27 |
 | 5 | Submission pack (video, Devpost text, judge access, hosting) | Pending | After Phase 4 |
 
 ---
@@ -104,7 +104,7 @@ Approved on 2026-12-27. Second company: pharmacy prescription refill. Extra: liv
 - [x] Local checks: 89 unit tests; rules pass 400 of 400 simulated calls (300 with speech-to-text noise); Gemini passed 5 of 5 clean simulated calls
 - [x] Live check on 2026-12-29: full cancel with the offer declined
 - [x] Live check on 2026-12-30: offer accepted, status during hold, and hanging up on request
-- [ ] Live check: wrong birthday first (passes in the emulator; carried into the 4C test matrix to save credit)
+- [x] Live check: wrong birthday first (2026-12-30, during the 4B retest)
 - [x] Live check: text receipt delivered to a UK phone on 2026-12-29
 - [x] Commit after review
 
@@ -118,14 +118,20 @@ Live notes: the 14:14 call on 28 December failed because `/twiml/task` crashed w
 - [x] Same brain with a second goal, no company-specific code in the brain
 - [x] Simulator scenarios for the pharmacy
 - [x] Live pharmacy call (2026-12-30, reference 9718, receipt delivered)
-- [ ] Live split-screen dashboard of both calls
+- [x] Live split-screen dashboard of both calls (D034), tested with emulated calls
+- [x] Live check of the dashboard (2026-12-30): the dashboard worked, but crossed speech with Sam stopped the task before the offer
+- [x] Fixes for crossed speech on the company line (D036), tested with emulated calls
+- [x] Live retest (2026-12-30): wrong birthday first, then cancelled with reference 4129 and the receipt delivered
+- [x] Commit after review
 
 ### 4C — Hardening
 
-- [ ] Live test matrix across both companies, including a wrong birthday first
+- [ ] Live test matrix across both companies
+- [ ] Join a caller's opening request that speech-to-text splits in two, and read a year written as "19 90"
 - [ ] Smaller 4A issues: the silence goodbye is cut off, the silence prompt after a result is out of date, an interrupted result is not replayed, Sam accepts a wrong first name, and emulator logs are mixed with live ones
 - [ ] Decide judge texting for US phones (needs a registered US number or another route)
 - [ ] Decide hosting for the judging window (4–16 Feb 2027)
+- [ ] Decide on multilingual support once hosting and judge access are settled (D035)
 
 ---
 

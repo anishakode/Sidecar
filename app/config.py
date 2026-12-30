@@ -46,6 +46,7 @@ class Settings:
     sms_receipts: bool = True
     sms_from: str = "Sidecar"
     mock_pharmacy_number: str = ""
+    dashboard_token: str = ""
 
     def company_number(self, goal_id: str) -> str:
         return self.mock_pharmacy_number if goal_id == "pharmacy" else self.mock_ivr_number
@@ -131,6 +132,7 @@ def load_settings() -> Settings:
         sms_receipts=_env_flag("SMS_RECEIPTS", True),
         sms_from=os.getenv("SMS_FROM", "Sidecar").strip() or "Sidecar",
         mock_pharmacy_number=_clean_number(os.getenv("MOCK_PHARMACY_NUMBER")),
+        dashboard_token=os.getenv("DASHBOARD_TOKEN", "").strip(),
     )
 
 
