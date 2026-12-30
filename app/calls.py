@@ -11,6 +11,7 @@ from twilio.rest import Client
 
 from app.agent import TaskAgent
 from app.config import Settings
+from app.prompts import for_company
 
 logger = logging.getLogger("sidecar.calls")
 
@@ -73,10 +74,12 @@ class CallHub:
         session = TaskSession(user_call_sid=user_call_sid)
         if agent is not None:
             session.agent = agent
+            session.spoken = f"I am starting the {agent.goal.short} call."
         if existing:
             session.attempt = existing.attempt + 1
-            session.cancellation_complete = existing.cancellation_complete
-            session.result_line = existing.result_line
+            if existing.agent.goal.id == session.agent.goal.id:
+                session.cancellation_complete = existing.cancellation_complete
+                session.result_line = existing.result_line
             session.caller_number = existing.caller_number
         self._by_user[user_call_sid] = session
         return session
@@ -89,6 +92,8 @@ class CallHub:
         self._user_by_outbound[outbound_sid] = user_call_sid
 
     def note(self, session: TaskSession, stage: str, spoken: str, kind: str = "progress") -> None:
+        goal = session.agent.goal
+        spoken = for_company(spoken, goal.company, goal.short)
         session.stage = stage
         session.spoken = spoken
         if stage in {"done", "failed", "stopped"}:
@@ -118,7 +123,7 @@ class CallHub:
     def answer(self, session: TaskSession, text: str) -> None:
         session.pending_question = ""
         session.stage = "talking"
-        session.spoken = "I passed your answer on, and I am still talking to the gym."
+        session.spoken = f"I passed your answer on, and I am still talking to the {session.agent.goal.short}."
         session.answers.put_nowait(text)
         logger.info("caller answer relayed user_call_sid=%s", session.user_call_sid)
 
@@ -131,10 +136,10 @@ class CallHub:
         return session
 
 
-def place_gym_call(settings: Settings, user_call_sid: str) -> str:
+def place_gym_call(settings: Settings, user_call_sid: str, to: str = "") -> str:
     client = Client(settings.twilio_account_sid, settings.twilio_auth_token)
     call = client.calls.create(
-        to=settings.mock_ivr_number,
+        to=to or settings.mock_ivr_number,
         from_=settings.twilio_from_number,
         url=settings.task_twiml_url(user_call_sid),
         method="POST",
@@ -144,7 +149,7 @@ def place_gym_call(settings: Settings, user_call_sid: str) -> str:
         time_limit=OUTBOUND_TIME_LIMIT_SECONDS,
     )
     logger.info(
-        "placed gym call user_call_sid=%s outbound_sid=%s",
+        "placed company call user_call_sid=%s outbound_sid=%s",
         user_call_sid,
         call.sid,
     )

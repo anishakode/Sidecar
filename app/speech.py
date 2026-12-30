@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 HONEST_CAPABILITY = (
-    "I can call the demo gym, stay with you, and report back. "
+    "I can call the demo gym or the demo pharmacy, stay with you, and report back. "
     "I cannot look up company numbers or finish a real outside phone task yet."
 )
 
@@ -29,8 +29,8 @@ _FALSE_TASK_STOP = re.compile(
     r"\b("
     r"i(?:'ve| have)? stopped"
     r"|i hung up"
-    r"|stopped the (?:gym |zoom )?call"
-    r"|hung up the (?:gym )?call"
+    r"|stopped the (?:gym |zoom |pharmacy )?call"
+    r"|hung up the (?:gym |pharmacy )?call"
     r"|the call (?:has been |is |was )?stopped"
     r"|call is stopped"
     r")\b",
@@ -61,6 +61,7 @@ _FALSE_LIVE_PERSON = re.compile(
     r"\b("
     r"agent"
     r"|representative"
+    r"|pharmacist"
     r"|live person"
     r"|someone (?:is |has )?(?:on the line|answered|picked up)"
     r")\b",

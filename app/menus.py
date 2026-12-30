@@ -17,6 +17,14 @@ _KEY_THEN_LABEL = re.compile(
     r"\bpress\s+(?:the\s+)?" + _KEY + r"(?:\s+key)?\s*,?\s+(?:for|to)\s+" + _LABEL + r"(?=[.,;:!?]|\s+press\b|$)",
     re.I,
 )
+_SAY_OR_PRESS = re.compile(
+    r"\bsay\s+((?:(?!\b(?:press|say)\b)[^.;:!?])+?)\s*,?\s+or\s+press\s+(?:the\s+)?" + _KEY,
+    re.I,
+)
+_SAY_OR_PRESS_FOR = re.compile(
+    r"\bsay\s+or\s+press\s+(?:the\s+)?" + _KEY + r"\s*,?\s+(?:for|to)\s+" + _LABEL + r"(?=[.,;:!?]|\s+(?:say|press)\b|$)",
+    re.I,
+)
 _PRESS_ONLY = re.compile(r"\bpress\s+(?:the\s+)?" + _KEY, re.I)
 
 
@@ -57,7 +65,10 @@ def parse_menu(text: str) -> list[MenuChoice]:
     normalized = normalize_keys(text)
     key_first = _labelled(normalized, _KEY_THEN_LABEL, 1, 2)
     label_first = _labelled(normalized, _LABEL_THEN_KEY, 2, 1)
-    if len(label_first) > len(key_first):
+    spoken = _labelled(normalized, _SAY_OR_PRESS, 2, 1) or _labelled(normalized, _SAY_OR_PRESS_FOR, 1, 2)
+    if spoken and len(spoken) >= max(len(key_first), len(label_first)):
+        styles = [spoken]
+    elif len(label_first) > len(key_first):
         styles = [label_first]
     elif len(key_first) > len(label_first):
         styles = [key_first]

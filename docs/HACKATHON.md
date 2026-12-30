@@ -49,9 +49,9 @@ Update this file as items complete. Do not mark done until actually done.
 
 | Criterion | How Sidecar aims to score | Status |
 |---|---|---|
-| Technological Implementation | Three Conversation Relay sessions; Gemini decisions under code guardrails; rule fallback; measured simulator pass rate | Phase 3 live-verified; Phase 4A live-verified 2026-12-29 and 2026-12-30 |
+| Technological Implementation | Three Conversation Relay sessions; Gemini decisions under code guardrails; rule fallback; measured simulator pass rate | Phase 3 live-verified; Phase 4A live-verified 2026-12-29 and 2026-12-30; Phase 4B pharmacy live-tested 2026-12-30 |
 | Design | Caller stays in a natural call and decides everything by voice; text receipt | Live-checked in Phase 4A, receipt delivered to a UK phone |
-| Potential Impact | Evidence-backed hold/menu pain | Evidence ready; pharmacy (Phase 4B) shows a second everyday task |
+| Potential Impact | Evidence-backed hold/menu pain | Evidence ready; the pharmacy refill shows a second everyday task |
 | Innovation/Idea | Live voice questions to the caller while the company call stays open, from any phone | Built in Phase 4A |
 | Presentation | Clear video + write-up | Not started |
 

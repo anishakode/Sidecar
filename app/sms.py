@@ -10,6 +10,7 @@ from twilio.base.exceptions import TwilioRestException
 from twilio.rest import Client
 
 from app.config import Settings
+from app.goals import goal_for_outcome
 
 logger = logging.getLogger("sidecar.sms")
 
@@ -21,12 +22,11 @@ DELIVERY_WAIT_SECONDS = 6.0
 _GSM = re.compile(r"[^A-Za-z0-9 \n.,:;!?'\"()£$%&+\-/]")
 
 
-def receipt_text(*, company: str, outcome: str, reference: str, decisions: list[str]) -> str:
+def receipt_text(*, company: str, outcome: str, reference: str, decisions: list[str], detail: str = "") -> str:
     """A receipt that fits in one text message."""
-    if outcome == "kept_with_offer":
-        what = f"{company} (demo) kept your membership with their offer."
-    else:
-        what = f"{company} (demo) cancelled your membership."
+    goal = goal_for_outcome(outcome)
+    what = goal.receipt_for(outcome, detail).replace(goal.company, company, 1)
+    what = _GSM.sub("", what)
     head = f"Sidecar receipt: {what}\n" + (f"Reference: {reference}" if reference else "Reference: not heard clearly")
     tail = "\nNo replies to this sender."
     choice = ""

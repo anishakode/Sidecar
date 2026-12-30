@@ -1,4 +1,4 @@
-"""Sidecar Phase 4A: the caller stays with Sidecar while it works a company call."""
+"""Sidecar Phase 4B: the caller stays with Sidecar while it works a company call."""
 
 from __future__ import annotations
 
@@ -20,11 +20,14 @@ from app.calls import CallHub, TaskSession, Update, hangup_call, place_gym_call
 from app.company import REP_GREETING, REP_HINTS, LayoutBook
 from app.config import load_settings
 from app.crm import crm
+from app.goals import GOALS, GYM_CANCEL, Goal
 from app.intent import (
     is_answer,
+    mentioned_task,
+    requested_task,
     wants_end_call,
     wants_gym_cancel,
-    wants_gym_help,
+    wants_pharmacy_refill,
     wants_keep_task,
     wants_recheck,
     wants_repeat,
@@ -33,8 +36,17 @@ from app.intent import (
     wants_stop_task,
     wants_yes,
 )
-from app.ivr import choose_twiml, node_twiml, queue_twiml, welcome_twiml
+from app.ivr import (
+    choose_twiml,
+    node_twiml,
+    pharmacy_choose_twiml,
+    pharmacy_entry_twiml,
+    pharmacy_welcome_twiml,
+    queue_twiml,
+    welcome_twiml,
+)
 from app.llm import GeminiSessions
+from app.pharmacy import DEMO_RX, PHARMACIST_GREETING, PHARMACIST_HINTS, Pharmacist, PharmacyBook
 from app.prompts import (
     CALLER_GOODBYE,
     CALLER_HINTS,
@@ -46,7 +58,8 @@ from app.prompts import (
     TASK_ALREADY_RUNNING,
     TASK_ALREADY_STOPPED,
     TASK_ANSWER_ACK,
-    TASK_ASK_TO_CANCEL,
+    TASK_WHICH,
+    for_company,
     TASK_CALLING_SPOKEN,
     TASK_DIAL_FAILED,
     TASK_DROPPED_SPOKEN,
@@ -85,11 +98,12 @@ logging.basicConfig(
 logger = logging.getLogger("sidecar")
 
 settings = load_settings()
-app = FastAPI(title="Sidecar", version="0.4.0")
+app = FastAPI(title="Sidecar", version="0.4.1")
 sessions: GeminiSessions | None = None
 decider: GeminiDecider | None = None
 hub = CallHub()
 layouts = LayoutBook(shuffle=settings.shuffle_menus)
+pharmacy_layouts = PharmacyBook(shuffle=settings.shuffle_menus)
 
 TASK_CONNECT_TIMEOUT_SECONDS = 25
 TASK_TOTAL_TIMEOUT_SECONDS = 300
@@ -105,6 +119,7 @@ MAX_TURN_SECONDS = 20
 COMPANY_QUIET_SECONDS = 0.7
 COMPANY_QUIET_MAX_WAIT_SECONDS = 8
 COMPANY_SILENCE_SECONDS = 7
+RELAY_OVERLAP_SECONDS = 1.5
 UNFINISHED_SPEECH_SECONDS = 2.5
 SILENCE_SECONDS = 8
 CALLER_REPLY_SECONDS = 12
@@ -222,14 +237,16 @@ def _should_delay_cleanup(close_code: int | None) -> bool:
 def _task_note(session: TaskSession | None) -> str:
     if session is None:
         return ""
-    parts = [f"stage={session.stage}", f"latest update: {session.spoken}"]
+    goal = session.agent.goal
+    latest = for_company(session.spoken, goal.company, goal.short)
+    parts = [f"company={goal.company}", f"stage={session.stage}", f"latest update: {latest}"]
     if session.pending_question:
-        parts.append(f"the gym is waiting for the caller to answer: {session.pending_question}")
+        parts.append(f"the {goal.short} is waiting for the caller to answer: {session.pending_question}")
     if session.agent.person_seen and session.active:
-        who = session.agent.rep_name or "a gym team member"
-        parts.append(f"{who} from the gym is on the line")
+        who = session.agent.rep_name or f"a {goal.short} team member"
+        parts.append(f"{who} from the {goal.short} is on the line")
     if session.agent.open_offer and not session.agent.offer_decided:
-        parts.append(f"the gym's offer, word for word: {session.agent.open_offer}")
+        parts.append(f"the {goal.short}'s offer, word for word: {session.agent.open_offer}")
     if session.result_line:
         parts.append(f"result: {session.result_line}")
     return "; ".join(parts)
@@ -306,12 +323,13 @@ async def _delayed_task_cleanup(user_call_sid: str, connection_id: int) -> None:
 
 async def _send_receipt(session: TaskSession) -> None:
     agent = session.agent
-    decisions = [f"You chose: {agent.offer_answer}"] if agent.offer_answer else []
+    decisions = [f"You chose: {agent.offer_answer}"] if agent.offer_answer and not agent.result_detail else []
     body = receipt_text(
         company=agent.goal.company,
         outcome=agent.result_outcome,
         reference=agent.result_reference,
         decisions=decisions[-1:],
+        detail=agent.result_detail,
     )
     sent, reason = await asyncio.to_thread(send_receipt, settings, session.caller_number, body)
     log = call_logs.get(session.user_call_sid)
@@ -336,10 +354,11 @@ async def health() -> dict[str, Any]:
     return {
         "ok": True,
         "service": "sidecar",
-        "phase": "4A",
+        "phase": "4B",
         "public_host_configured": bool(settings.public_host),
         "gemini_configured": bool(settings.google_api_key),
         "task_calling_configured": settings.task_calling_configured,
+        "pharmacy_configured": bool(settings.mock_pharmacy_number),
         "signatures_enabled": signatures_enabled(settings),
         "model": settings.gemini_model,
         "agent_model": settings.agent_model if settings.agent_use_gemini else "rules only",
@@ -395,14 +414,16 @@ async def twiml_task(request: Request) -> Response:
     user_call_sid = (request.query_params.get("userCallSid") or "").strip()
     if not user_call_sid:
         logger.warning("task twiml missing userCallSid")
-        return _say_hangup("Sidecar could not match this gym call.")
+        return _say_hangup("Sidecar could not match this call.")
 
+    session = hub.get(user_call_sid)
     return _twiml(
         task_relay_twiml(
             ws_url=settings.task_ws_url,
             provider=settings.tts_provider,
             voice=settings.tts_voice,
             user_call_sid=user_call_sid,
+            hints=(session.agent.goal if session else GYM_CANCEL).hints,
         )
     )
 
@@ -476,6 +497,60 @@ async def ivr_queue(request: Request) -> Response:
     return _twiml(queue_twiml(layout, digits, _ivr_base(), rep_relay=relay))
 
 
+# ---------------------------------------------------------------- mock pharmacy line
+
+
+@app.api_route("/pharmacy", methods=["GET", "POST"])
+async def pharmacy_welcome(request: Request) -> Response:
+    """Riverside Pharmacy welcome and menu. The pharmacy number webhooks here."""
+    rejected = await _reject_unsigned(request)
+    if rejected is not None:
+        return rejected
+    call_sid = await _form_value(request, "CallSid")
+    logger.info("pharmacy line answered call_sid=%s", call_sid)
+    return _twiml(pharmacy_welcome_twiml(pharmacy_layouts.get(call_sid), _ivr_base()))
+
+
+@app.api_route("/pharmacy/menu", methods=["GET", "POST"])
+async def pharmacy_menu(request: Request) -> Response:
+    rejected = await _reject_unsigned(request)
+    if rejected is not None:
+        return rejected
+    layout = pharmacy_layouts.get(await _form_value(request, "CallSid"))
+    return _twiml(pharmacy_welcome_twiml(layout, _ivr_base(), again=True))
+
+
+@app.api_route("/pharmacy/choose", methods=["GET", "POST"])
+async def pharmacy_choose(request: Request) -> Response:
+    rejected = await _reject_unsigned(request)
+    if rejected is not None:
+        return rejected
+    layout = pharmacy_layouts.get(await _form_value(request, "CallSid"))
+    digits = await _form_value(request, "Digits")
+    logger.info("pharmacy menu digits=%r target=%s", digits, layout.resolve(digits))
+    return _twiml(pharmacy_choose_twiml(layout, digits, _ivr_base()))
+
+
+@app.api_route("/pharmacy/entry", methods=["GET", "POST"])
+async def pharmacy_entry(request: Request) -> Response:
+    rejected = await _reject_unsigned(request)
+    if rejected is not None:
+        return rejected
+    call_sid = await _form_value(request, "CallSid")
+    digits = await _form_value(request, "Digits")
+    found = digits.rstrip("#") == DEMO_RX
+    misses = 0 if found else pharmacy_layouts.miss(call_sid)
+    logger.info("pharmacy entry digits=%r found=%s misses=%s", digits, found, misses)
+    relay = rep_relay_connect(
+        ws_url=f"wss://{settings.public_host}/ws/pharmacist",
+        greeting=PHARMACIST_GREETING,
+        provider=settings.tts_provider,
+        voice=settings.rep_tts_voice,
+        hints=PHARMACIST_HINTS,
+    )
+    return _twiml(pharmacy_entry_twiml(digits, _ivr_base(), rep_relay=relay, misses=misses))
+
+
 @app.post("/call-status")
 async def call_status(request: Request) -> PlainTextResponse:
     rejected = await _reject_unsigned(request)
@@ -532,6 +607,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
     pending_prompt = ""
     interrupted_before_reply = False
     awaiting_cancel_confirm = False
+    offered_goal: Goal = GYM_CANCEL
     update_waiter: asyncio.Task[Update] | None = None
     last_spoken = ""
     last_spoken_kind = ""
@@ -577,12 +653,13 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         if not text or task is None or not task.active or not task.pending_question:
             return
         follow_up_coming = task.agent.needs_follow_up(task.pending_question, text)
+        typing_number = task.agent.is_entry_question(task.pending_question)
         hub.answer(task, text)
         log = call_logs.get(call_sid)
         if log is not None:
             log.answered += 1
             log.action("Passed the caller's answer to the gym.")
-        if not follow_up_coming:
+        if not follow_up_coming and not typing_number:
             await speak_canned(TASK_ANSWER_ACK)
 
     reader_task = asyncio.create_task(reader())
@@ -655,6 +732,9 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         schedule_fallback_silence(text)
 
     async def speak_canned(text: str, *, interruptible: bool | None = None, kind: str = "reply") -> None:
+        session = hub.get(call_sid)
+        if session is not None:
+            text = for_company(text, session.agent.goal.company, session.agent.goal.short)
         await speak(text, interruptible=interruptible, kind=kind)
         llm.remember_spoken(call_sid, text)
 
@@ -680,20 +760,20 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             _reply_in_thread(llm, call_sid, prompt, gen_id, context)
         )
 
-    async def start_task() -> None:
+    async def start_task(goal: Goal) -> None:
         nonlocal update_waiter
         assert call_sid is not None
         if update_waiter is not None:
             update_waiter.cancel()
             update_waiter = None
-        session = hub.start(call_sid, TaskAgent(llm=get_decider()))
+        session = hub.start(call_sid, TaskAgent(goal=goal, llm=get_decider()))
         if caller_number:
             session.caller_number = caller_number
         session.stage = "dialing"
         session.spoken = TASK_CALLING_SPOKEN
         await speak_canned(TASK_START_SPOKEN)
         try:
-            outbound_sid = await asyncio.to_thread(place_gym_call, settings, call_sid)
+            outbound_sid = await asyncio.to_thread(place_gym_call, settings, call_sid, settings.company_number(goal.id))
         except Exception:
             logger.exception("gym dial failed call_sid=%s", call_sid)
             session.stage = "failed"
@@ -704,7 +784,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         hub.bind_outbound(call_sid, outbound_sid)
         log = call_logs.get(call_sid)
         if log is not None:
-            log.mark_gym_call()
+            log.mark_gym_call(goal.short)
         asyncio.create_task(_watch_task_timeouts(call_sid, outbound_sid, session.attempt))
 
     async def wait_for_goodbye(queued_behind: bool) -> bool:
@@ -736,21 +816,25 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         return True
 
     async def handle_prompt(prompt: str) -> None:
-        nonlocal inflight, awaiting_cancel_confirm, silence_prompts, answer_flush, ending_call
+        nonlocal inflight, awaiting_cancel_confirm, offered_goal, silence_prompts, answer_flush, ending_call
         if not call_sid:
             return
         silence_prompts = 0
         cancel_silence()
         task = hub.get(call_sid)
         log = call_logs.get(call_sid)
-        start_cancel = wants_gym_cancel(prompt) or (
-            awaiting_cancel_confirm and wants_yes(prompt)
-        )
-        offered_retry = last_spoken in {TASK_FAILED_SPOKEN, TASK_DROPPED_SPOKEN, TASK_TIMEOUT_SPOKEN, TASK_DIAL_FAILED, TASK_ALREADY_FAILED}
+        requested = requested_task(prompt)
+        start_cancel = bool(requested) or (awaiting_cancel_confirm and wants_yes(prompt))
+        current = task.agent.goal if task else GYM_CANCEL
+        goal = GOALS[requested] if requested else offered_goal if start_cancel else current
+        offered_retry = last_spoken in {
+            for_company(line, current.company, current.short)
+            for line in (TASK_FAILED_SPOKEN, TASK_DROPPED_SPOKEN, TASK_TIMEOUT_SPOKEN, TASK_DIAL_FAILED, TASK_ALREADY_FAILED)
+        }
         retry_failed = bool(
             task
             and task.stage == "failed"
-            and (wants_recheck(prompt) or wants_gym_cancel(prompt) or (offered_retry and wants_retry(prompt)))
+            and (wants_recheck(prompt) or requested or (offered_retry and wants_retry(prompt)))
         )
         question = open_question()
         stopping = wants_stop_task(prompt, answering=bool(question))
@@ -806,7 +890,12 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             if wants_repeat(prompt) and not answer_parts:
                 await speak_canned(question, kind="question")
                 return
-            if answer_parts or is_answer(question, prompt, offer=task.agent.is_offer_question(question)):
+            if answer_parts or is_answer(
+                question,
+                prompt,
+                offer=task.agent.is_offer_question(question),
+                chosen=task.agent.answers_clearly(question, prompt),
+            ):
                 answer_parts.append(prompt)
                 if answer_flush is not None:
                     answer_flush.cancel()
@@ -831,22 +920,34 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             if (
                 task
                 and task.cancellation_complete
+                and current.id == goal.id
                 and not wants_recheck(prompt)
                 and not retry_failed
             ):
                 await speak_canned(_already_done_line(task))
                 return
-            if not settings.task_calling_configured:
-                await speak_canned(TASK_NOT_CONFIGURED)
+            if not settings.task_calling_configured or not settings.company_number(goal.id):
+                line = for_company(TASK_NOT_CONFIGURED, goal.company, goal.short)
+                await speak(line)
+                llm.remember_spoken(call_sid, line)
                 return
-            await start_task()
+            await start_task(goal)
             return
         if awaiting_cancel_confirm and not wants_yes(prompt):
             awaiting_cancel_confirm = False
-        if wants_gym_help(prompt) and not (task and task.active):
-            awaiting_cancel_confirm = True
-            await speak_canned(TASK_ASK_TO_CANCEL)
-            return
+        if not (task and task.active):
+            if wants_gym_cancel(prompt) and wants_pharmacy_refill(prompt):
+                await speak_canned(TASK_WHICH)
+                return
+            mentioned = mentioned_task(prompt)
+            if mentioned and task and task.cancellation_complete and mentioned == current.id:
+                await speak_canned(_already_done_line(task))
+                return
+            if mentioned:
+                awaiting_cancel_confirm = True
+                offered_goal = GOALS[mentioned]
+                await speak_canned(offered_goal.ask)
+                return
         inflight = await start_reply(prompt)
 
     def apply_handled(handled: _Handled) -> None:
@@ -1094,7 +1195,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                     task = hub.get(call_sid)
                     if task and task.active and claims_live_task_stopped(reply):
                         logger.warning("blocked false stop claim call_sid=%s text=%r", call_sid, reply)
-                        reply = TASK_STILL_RUNNING
+                        reply = for_company(TASK_STILL_RUNNING, task.agent.goal.company, task.agent.goal.short)
                         llm.replace_last_spoken(call_sid, reply)
                     elif (
                         task
@@ -1104,6 +1205,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                     ):
                         logger.warning("blocked invented gym person call_sid=%s text=%r", call_sid, reply)
                         reply = TASK_KEEP_HOLDING if task.stage == "holding" else TASK_STILL_RUNNING
+                        reply = for_company(reply, task.agent.goal.company, task.agent.goal.short)
                         llm.replace_last_spoken(call_sid, reply)
                     await speak(reply)
                 interrupted_before_reply = False
@@ -1175,6 +1277,7 @@ async def task_websocket(websocket: WebSocket) -> None:
     company_heard_at = 0.0
     unfinished_since = 0.0
     speaking_until = 0.0
+    relay_until = 0.0
 
     async def reader() -> None:
         nonlocal close_code, company_heard_at, unfinished_since
@@ -1403,6 +1506,7 @@ async def task_websocket(websocket: WebSocket) -> None:
                     continue
                 stale = [text for arrived, text in heard_buffer if arrived < last_press_at]
                 text = " ".join(text for arrived, text in heard_buffer if arrived >= last_press_at)
+                last_heard_at = max((arrived for arrived, _t in heard_buffer), default=0.0)
                 heard_buffer.clear()
                 if session is None or not session.active:
                     continue
@@ -1410,6 +1514,10 @@ async def task_websocket(websocket: WebSocket) -> None:
                     logger.info("company speech from before the key press user_call_sid=%s text=%r", user_call_sid, stale)
                     session.agent.on_company_before_press(" ".join(stale))
                 if not text:
+                    continue
+                if last_heard_at <= relay_until and session.agent.on_company_during_relay(text):
+                    logger.info("ignored a still-there check that crossed the client's answer user_call_sid=%s", user_call_sid)
+                    silence = arm_silence(session, silence)
                     continue
                 decision = await asyncio.to_thread(session.agent.on_company, text)
                 if await execute(session, decision):
@@ -1425,6 +1533,8 @@ async def task_websocket(websocket: WebSocket) -> None:
                 decision = await asyncio.to_thread(session.agent.on_answer, answer)
                 if await execute(session, decision):
                     break
+                if decision.action == "say":
+                    relay_until = speaking_until + RELAY_OVERLAP_SECONDS
                 silence = arm_silence(session, silence)
                 continue
 
@@ -1474,14 +1584,21 @@ async def task_websocket(websocket: WebSocket) -> None:
 # ---------------------------------------------------------------- Sam, the gym representative
 
 
+@app.websocket("/ws/pharmacist")
+async def pharmacist_websocket(websocket: WebSocket) -> None:
+    await rep_websocket(websocket)
+
+
 @app.websocket("/ws/rep")
 async def rep_websocket(websocket: WebSocket) -> None:
-    """Northline Gym's scripted representative on the company side of the call."""
+    """A mock company's scripted staff member on the company side of the call."""
     if not websocket_allowed(settings, websocket):
         await websocket.close(code=1008)
         return
     await websocket.accept()
-    rep = GymRep(crm)
+    pharmacy_line = websocket.url.path == "/ws/pharmacist"
+    rep = Pharmacist(crm) if pharmacy_line else GymRep(crm)
+    greeting = PHARMACIST_GREETING if pharmacy_line else REP_GREETING
     call_sid: str | None = None
     incoming: asyncio.Queue[str | None] = asyncio.Queue()
     patience: asyncio.Task[None] | None = None
@@ -1539,7 +1656,7 @@ async def rep_websocket(websocket: WebSocket) -> None:
                 if msg_type == "setup":
                     call_sid = str(message.get("callSid") or "") or None
                     logger.info("rep CR setup call_sid=%s", call_sid)
-                    patience = arm_patience(REP_GREETING)
+                    patience = arm_patience(greeting)
                 elif msg_type == "prompt" and message.get("last") is False:
                     unfinished_since = time.monotonic()
                     if settle is not None:
@@ -1819,7 +1936,7 @@ def _handle_message(
 async def root() -> PlainTextResponse:
     return PlainTextResponse(
         "Sidecar Phase 4A is running. POST /twiml for the caller. "
-        "POST /ivr for the mock gym. GET /health for status.\n"
+        "POST /ivr for the mock gym. POST /pharmacy for the mock pharmacy. GET /health for status.\n"
     )
 
 

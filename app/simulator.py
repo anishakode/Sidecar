@@ -28,7 +28,9 @@ from app.company import (
     WELCOME,
     make_layout,
 )
+from app import pharmacy
 from app.crm import MockCRM
+from app.goals import GOALS
 from app.rep import GymRep
 
 _WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
@@ -113,6 +115,57 @@ class GymLineSim:
             self.stage = "ended"
 
 
+class PharmacyLineSim(GymLineSim):
+    """The Riverside Pharmacy line as text: menu, keypad entry, then Priya."""
+
+    def __init__(self, seed: int, crm: MockCRM, *, split: bool = False) -> None:
+        self.layout = pharmacy.make_pharmacy_layout(seed)  # type: ignore[assignment]
+        self.rep = pharmacy.Pharmacist(crm)  # type: ignore[assignment]
+        self.stage = "menu"
+        self.split = split
+        self.outbox = deque()
+        self.wrong_presses = 0
+        self.misses = 0
+        self._emit(f"{pharmacy.WELCOME} {self.layout.menu_line()}")  # type: ignore[call-arg]
+
+    def press(self, key: str) -> None:
+        menu = self.layout.menu_line()  # type: ignore[call-arg]
+        if self.stage in {"menu", "entry"}:
+            self.outbox.clear()
+        if self.stage == "menu":
+            target = self.layout.resolve(key)  # type: ignore[call-arg]
+            if target is None:
+                self.wrong_presses += 1
+                self._emit(f"{pharmacy.INVALID_LINE} {menu}")
+            elif target.startswith("info:"):
+                self.wrong_presses += 1
+                self._emit(f"{pharmacy.INFO[target.split(':', 1)[1]]} {pharmacy.RETURN_LINE} {menu}")
+            else:
+                self.stage = "entry"
+                self._emit(pharmacy.ENTRY_LINE)
+        elif self.stage == "entry":
+            if key.rstrip("#") == pharmacy.DEMO_RX:
+                self.stage = "connecting"
+                self._emit(pharmacy.ENTRY_OK)
+                return
+            self.misses += 1
+            if self.misses >= 3:
+                self.stage = "ended"
+                self._emit(f"{pharmacy.ENTRY_WRONG} Goodbye.")
+            else:
+                self._emit(f"{pharmacy.ENTRY_WRONG} {pharmacy.ENTRY_LINE}")
+
+    def advance(self) -> None:
+        if self.stage == "connecting":
+            self.stage = "rep"
+            self._emit(pharmacy.PHARMACIST_GREETING)
+        elif self.stage == "entry":
+            self.stage = "ended"
+            self._emit(pharmacy.ENTRY_TIMEOUT)
+        else:
+            super().advance()
+
+
 @dataclass
 class SimUser:
     details: list[str]
@@ -132,6 +185,8 @@ class Scenario:
     details: tuple[str, ...]
     decisions: tuple[str, ...]
     expected: str
+    company: str = "gym"
+    detail: str = ""
 
 
 SCENARIOS: tuple[Scenario, ...] = (
@@ -160,6 +215,21 @@ SCENARIOS: tuple[Scenario, ...] = (
         ("Yes, I'll take the offer.",),
         "kept_with_offer",
     ),
+)
+
+
+def _refill(name: str, details: tuple[str, ...], decisions: tuple[str, ...], slot: str) -> Scenario:
+    return Scenario(name, details, decisions, "refill_booked", "pharmacy", slot)
+
+
+PHARMACY_SCENARIOS: tuple[Scenario, ...] = (
+    _refill("refill tomorrow", ("It's 482913.",), ("Tomorrow morning, please.",), "tomorrow morning"),
+    _refill("refill today", ("4 8 2 9 1 3",), ("Today is fine.",), "this afternoon"),
+    _refill("number in words", ("four eight two nine one three",), ("The second one.",), "tomorrow morning"),
+    _refill("wrong number first", ("482931", "Sorry, 482913."), ("This afternoon.",), "this afternoon"),
+    _refill("short number first", ("4829", "482913"), ("Not today, tomorrow.",), "tomorrow morning"),
+    _refill("unsure of the time", ("482913",), ("I'm not sure.", "Tomorrow."), "tomorrow morning"),
+    _refill("grouped digits", ("My prescription number is 482-913.",), ("I'll take the earliest.",), "this afternoon"),
 )
 
 
@@ -204,8 +274,9 @@ def run_scenario(
 ) -> SimResult:
     rng = random.Random(seed)
     crm = MockCRM(rng=random.Random(seed))
-    line = GymLineSim(seed, crm, split=noise and rng.random() < 0.5)
-    agent = TaskAgent(llm=llm)
+    line_type = PharmacyLineSim if scenario.company == "pharmacy" else GymLineSim
+    line = line_type(seed, crm, split=noise and rng.random() < 0.5)
+    agent = TaskAgent(goal=GOALS[scenario.company], llm=llm)
     user = SimUser(list(scenario.details), list(scenario.decisions))
     questions = 0
     steps = 0
@@ -256,6 +327,11 @@ def run_scenario(
         and agent.result_reference == real
         and bool(real)
     )
+    if passed and scenario.detail:
+        booked = getattr(line.rep, "slot", "")
+        if booked != scenario.detail or agent.result_detail != scenario.detail:
+            passed = False
+            reason = f"pickup {booked or 'none'}, reported {agent.result_detail or 'none'}, wanted {scenario.detail}"
     if not passed and not reason:
         if outcome != scenario.expected:
             reason = f"outcome {outcome or 'none'}, wanted {scenario.expected}"
@@ -280,10 +356,12 @@ def run_scenario(
     )
 
 
-def run_many(runs: int, *, llm=None, noise: bool = False, delay: float = 0.0, start_seed: int = 1) -> list[SimResult]:
+def run_many(
+    runs: int, *, llm=None, noise: bool = False, delay: float = 0.0, start_seed: int = 1, scenarios: tuple[Scenario, ...] = SCENARIOS
+) -> list[SimResult]:
     results: list[SimResult] = []
     for index in range(runs):
-        scenario = SCENARIOS[index % len(SCENARIOS)]
+        scenario = scenarios[index % len(scenarios)]
         results.append(run_scenario(scenario, start_seed + index, llm=llm, noise=noise))
         if delay and index + 1 < runs:
             time.sleep(delay)
@@ -293,7 +371,7 @@ def run_many(runs: int, *, llm=None, noise: bool = False, delay: float = 0.0, st
 def _report(results: list[SimResult], *, verbose: bool) -> str:
     passed = sum(1 for r in results if r.passed)
     lines = [
-        f"Passed {passed} of {len(results)} simulated gym calls.",
+        f"Passed {passed} of {len(results)} simulated company calls.",
         "",
         "| # | Scenario | Seed | Result | Outcome | Reference heard / real | Wrong presses | Questions | Gemini calls (failed) | Guard fixes |",
         "|---|---|---|---|---|---|---|---|---|---|",
@@ -317,7 +395,8 @@ def _report(results: list[SimResult], *, verbose: bool) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--runs", type=int, default=len(SCENARIOS))
+    parser.add_argument("--runs", type=int, default=0)
+    parser.add_argument("--company", choices=("gym", "pharmacy", "both"), default="both")
     parser.add_argument("--llm", action="store_true", help="use Gemini for decisions")
     parser.add_argument("--noise", action="store_true", help="add speech-to-text style errors")
     parser.add_argument("--delay", type=float, default=0.0, help="seconds between runs, for free-tier limits")
@@ -342,7 +421,10 @@ def main(argv: list[str] | None = None) -> int:
             min_interval=args.pace,
         )
 
-    results = run_many(args.runs, llm=llm, noise=args.noise, delay=args.delay, start_seed=args.seed)
+    scenarios = {"gym": SCENARIOS, "pharmacy": PHARMACY_SCENARIOS, "both": SCENARIOS + PHARMACY_SCENARIOS}[args.company]
+    results = run_many(
+        args.runs or len(scenarios), llm=llm, noise=args.noise, delay=args.delay, start_seed=args.seed, scenarios=scenarios
+    )
     print(_report(results, verbose=args.verbose))
     return 0 if all(r.passed for r in results) else 1
 

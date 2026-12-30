@@ -37,6 +37,7 @@ class CallLog:
     started_at: datetime
     turns: list[Turn] = field(default_factory=list)
     gym_calls: int = 0
+    company: str = "gym"
     heard_cancel: bool = False
     heard_status: bool = False
     heard_stop: bool = False
@@ -72,13 +73,13 @@ class CallLog:
         self.add("You", text)
 
     def gym(self, text: str) -> None:
-        self.add("Gym", text)
+        self.add(self.company.title(), text)
 
     def sidecar_to_gym(self, text: str) -> None:
-        self.add("Sidecar to gym", text)
+        self.add(f"Sidecar to {self.company}", text)
 
     def action(self, text: str) -> None:
-        self.add("Sidecar", text)
+        self.add("Sidecar", text.replace("the gym", f"the {self.company}").replace("The gym", f"The {self.company}"))
 
     def decision(self, decision: object) -> None:
         action = getattr(decision, "action", "")
@@ -107,11 +108,14 @@ class CallLog:
                 turn.note = "Interrupted before any words were heard."
             return
 
-    def mark_gym_call(self) -> None:
+    def mark_gym_call(self, company: str = "gym") -> None:
+        self.company = company
         self.gym_calls += 1
         self.action("Called the gym again." if self.gym_calls > 1 else "Called the gym.")
 
     def infer_purpose(self) -> str:
+        if self.company == "pharmacy":
+            return "Refill a prescription at the pharmacy"
         if self.heard_stop and not self.gym_finished:
             return "Stop during the gym call"
         if self.heard_status:
@@ -125,6 +129,15 @@ class CallLog:
         return "Live Sidecar call"
 
     def infer_result(self) -> str:
+        if self.company == "pharmacy":
+            if self.gym_finished:
+                receipt = "Text receipt sent." if self.sms_sent else "No text receipt."
+                return f"Pharmacy refill booked and Sidecar reported the result. Sidecar asked the caller {self.asked} time(s). {receipt}"
+            if self.gym_stopped:
+                return "Pharmacy call stopped before the refill finished."
+            if self.gym_failed:
+                return "Pharmacy call did not finish."
+            return "Pharmacy call started. The caller hung up before a finished result."
         if self.gym_stopped and not self.gym_finished:
             return "Gym call stopped before the cancellation finished."
         if self.gym_finished and self.gym_calls > 1:
@@ -169,7 +182,7 @@ class CallLog:
                 "",
                 "- This file was written automatically when the caller hung up.",
                 "- Your lines are the words speech-to-text gave Sidecar.",
-                "- Gym lines are the words Sidecar heard from the mock gym.",
+                f"- {self.company.title()} lines are the words Sidecar heard from the mock {self.company}.",
                 f"- Gemini made {self.gemini_decisions} company-call decisions. "
                 f"Guardrails changed {self.guard_fixes}.",
                 "",

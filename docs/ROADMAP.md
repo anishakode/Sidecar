@@ -8,7 +8,7 @@ Last updated: 2026-12-30
 | 1 | App scaffold + Conversation Relay hello | **Done** (v0.1.0) | Approved 2026-12-17 |
 | 2 | Mock IVR + outbound tools | **Live-verified, including stop handling** | Approved 2026-12-25 |
 | 3 | Natural companion demo path | **Done** (committed `ce33978`) | 3A, 3B, 3C live-checked 2026-12-27 |
-| 4 | Sidecar 2.0: live two-call agent | **4A done and live-verified; 4B next** | Plan approved 2026-12-27 |
+| 4 | Sidecar 2.0: live two-call agent | **4A done and live-verified; 4B in progress** | Plan approved 2026-12-27 |
 | 5 | Submission pack (video, Devpost text, judge access, hosting) | Pending | After Phase 4 |
 
 ---
@@ -114,10 +114,11 @@ Live notes: the 14:14 call on 28 December failed because `/twiml/task` crashed w
 
 ### 4B — Proof it generalises
 
-- [ ] Riverside Pharmacy: different menu style (say or press), prescription number entry, pickup time question
-- [ ] Same brain with a second goal, no company-specific code in the brain
+- [x] Riverside Pharmacy: different menu style (say or press), prescription number entry, pickup time question
+- [x] Same brain with a second goal, no company-specific code in the brain
+- [x] Simulator scenarios for the pharmacy
+- [x] Live pharmacy call (2026-12-30, reference 9718, receipt delivered)
 - [ ] Live split-screen dashboard of both calls
-- [ ] Simulator scenarios for the pharmacy
 
 ### 4C — Hardening
 

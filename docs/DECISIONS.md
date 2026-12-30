@@ -5,6 +5,29 @@ Newest first. Do not delete old entries — mark superseded instead.
 
 ---
 
+## 2026-12-30 — Phase 4B: Riverside Pharmacy
+
+### D031 — Each task is a description the shared brain follows
+
+- **Decision:** `app/goals.py` describes every task: the company, the goal, menu keywords, how success sounds, the result and receipt wording, an optional caller choice, and an optional keypad number. `TaskAgent` has no gym-specific wording. The caller's request picks the task, and Sidecar dials that company's number.
+- **Why:** A second company should prove the same brain and safety checks carry over.
+- **Alternatives considered:** A separate brain per company (duplicates the guardrails); letting Gemini infer everything from a one-line goal (weaker safety checks).
+- **Status:** Accepted. Live-checked on 2026-12-30 with a pharmacy refill.
+
+### D032 — Keypad numbers and pickup choices come only from the caller
+
+- **Decision:** When a phone system asks for a number on the keypad, Sidecar asks the caller and types exactly those digits. A wrong-length answer is asked again. When the company offers two options, code reads them from what the company said and reads the caller's pick. The reported pickup time is the one the company confirmed.
+- **Why:** These are the same promises the gym flow makes: no invented details and no decisions made for the caller.
+- **Alternatives considered:** Let Gemini choose the digits or the pickup time freely.
+- **Status:** Accepted. Live-checked on 2026-12-30.
+
+### D033 — Refusals and questions are never read as requests or choices
+
+- **Decision:** The pickup reader treats refusals such as "I can't do today" as ruling that option out, and returns nothing for questions or for answers that name both options. Questions and refusals about a task do not start a call. Two different keypad numbers are asked about again. A booking that differs from the caller's choice is pointed out to the caller.
+- **Why:** A review before the Phase 4B commit found these cases reversing choices or starting unwanted calls.
+- **Alternatives considered:** Confirm every answer back to the caller (slower on every call).
+- **Status:** Accepted.
+
 ## 2026-12-30 — Review fixes
 
 ### D030 — Code decides what the caller chose, and Gemini cannot stall

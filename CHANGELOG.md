@@ -6,6 +6,33 @@ Versioning: [Semantic Versioning](https://semver.org/) (MAJOR.MINOR.PATCH).
 
 ## [Unreleased]
 
+### Phase 4B — Riverside Pharmacy and a shared brain (live-tested 2026-12-30)
+
+#### Added
+
+- Riverside Pharmacy (`app/pharmacy.py`, `/pharmacy`, `/ws/pharmacist`): a shuffled "Say or press" menu, keypad entry of a prescription number, and Priya, a scripted pharmacist who asks for a pickup time.
+- Task descriptions (`app/goals.py`) for the gym cancellation and the pharmacy refill.
+- Keypad entry of a number the caller gives, and choices between options the company offers.
+- "Refill my prescription" on the same Sidecar number dials the pharmacy.
+- Pharmacy scenarios in the simulator and the phone-line emulator, and `--company` on the simulator.
+- New setting: `MOCK_PHARMACY_NUMBER`.
+
+#### Changed
+
+- The brain, caller prompts, and text receipt take their company wording from the task description.
+- After one task finishes, the caller can start the other company's task on the same call.
+
+#### Fixed
+
+- A "still there?" from the company that crosses with the caller's answer no longer makes Sidecar repeat that answer.
+- Fewer back-to-back updates on the pharmacy call: no separate acknowledgement before typing the number, and no hold announcement for the short connection to the pharmacist.
+- Pickup choices understand refusals such as "I can't do today", and unclear answers or questions are asked again.
+- Questions and refusals such as "Did you cancel my gym membership?" or "Cancel my prescription refill" no longer start a call.
+- Two different prescription numbers are asked about again, and a repeated or "oh"-prefixed number is accepted.
+- Sidecar ends the task when the pharmacy hangs up after the last wrong number.
+- A booking that differs from the caller's choice is pointed out, and stray commas no longer lose the pickup time.
+- A finished task is not offered again on the same call.
+
 ### Phase 4A — live two-call agent (live-verified 2026-12-29 and 2026-12-30)
 
 #### Added

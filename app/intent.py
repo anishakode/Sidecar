@@ -15,10 +15,10 @@ _STOP = re.compile(
     r"\b("
     r"stop(?: the| this| that| my)?(?: \w+)? call"
     r"|stop calling"
-    r"|hang up(?: the)?(?: gym)?(?: call)?"
+    r"|hang up(?: the)?(?: gym| pharmacy)?(?: call)?"
     r"|never mind"
     r"|cancel that"
-    r"|stop the gym"
+    r"|stop the (?:gym|pharmacy)"
     r"|don['’]?t call"
     r"|do not call"
     r")\b",
@@ -44,7 +44,7 @@ _KEEP_GOING = re.compile(
     r"\b("
     r"keep going"
     r"|keep waiting"
-    r"|stay on(?: the)?(?: gym)?(?: line| call)?"
+    r"|stay on(?: the)?(?: gym| pharmacy)?(?: line| call)?"
     r"|carry on"
     r")\b",
     re.IGNORECASE,
@@ -81,11 +81,81 @@ _NO = re.compile(
 )
 
 
+_NOT_A_REQUEST = re.compile(
+    r"^\s*(?:(?:so|and|okay|ok|hey|hi|um|uh)\W+)*"
+    r"(?:did|was|were|has|have you|is|are|what|why|how|when|where|who|which|does|do you know|do i)\b"
+    r"|\bno need\b|\bnot needed\b|\balready\b",
+    re.IGNORECASE,
+)
+_HALT = re.compile(
+    r"\b(?:stop|halt|pause|undo|reverse|forget)\s+(?:(?:my|the|this|that|a|your|about)\s+)*"
+    r"(?:gym|membership|cancel\w*|prescription|refill|pharmacy|medication|medicine|meds|order|it)\b",
+    re.IGNORECASE,
+)
+
+
+_POLITE = re.compile(r"^\s*(?:are you able to|is it possible (?:for you )?to|would it be possible to|how about you)\b", re.IGNORECASE)
+
+
+def _not_a_request(value: str) -> bool:
+    if _STOP_CALL.search(value):
+        return True
+    return bool(_NOT_A_REQUEST.search(_POLITE.sub("please", value)))
+
+
 def wants_gym_cancel(text: str) -> bool:
     value = text or ""
-    if _NOT_CANCEL.search(value) or _STOP_CALL.search(value):
+    if _NOT_CANCEL.search(value) or _not_a_request(value):
+        return False
+    if _HALT.search(value) and not re.search(r"\bstop my membership\b", value, re.IGNORECASE):
         return False
     return bool(_GYM.search(value) and _CANCEL.search(value))
+
+
+_PHARMACY = re.compile(r"\b(pharmacy|pharmacist|chemist|riverside|prescriptions?|medications?|medicines?|meds)\b", re.IGNORECASE)
+_REFILL = re.compile(
+    r"\b(refill(?:ed|ing)?|re-fill(?:ed)?|renew(?:ed)?|reorder(?:ed)?|re-order(?:ed)?|repeat prescription|(?<!in )order)\b",
+    re.IGNORECASE,
+)
+_UNDO_REFILL = re.compile(
+    r"\bcancel\w*\s+(?:(?:my|the|this|that|a|your)\s+)?(?:prescription|refill|pharmacy|medication|medicine|meds|order)\b"
+    r"|\b(?:was|were|had been)\s+(?:re-?fill|renew|re-?order)\w*|\byesterday\b|\blast (?:week|month)\b",
+    re.IGNORECASE,
+)
+_NOT_REFILL = re.compile(
+    r"\b(?:do not|don['’]?t|dont|never|not|no longer|won['’]?t|will not|shouldn['’]?t|didn['’]?t)\b"
+    r"(?:\s+\w+){0,4}\s+(?:refill|re-fill|renew|reorder|order)\b",
+    re.IGNORECASE,
+)
+
+
+def wants_pharmacy_refill(text: str) -> bool:
+    value = text or ""
+    if _NOT_REFILL.search(value) or _not_a_request(value) or _HALT.search(value) or _UNDO_REFILL.search(value):
+        return False
+    return bool(_PHARMACY.search(value) and _REFILL.search(value))
+
+
+def requested_task(text: str) -> str:
+    """The id of the task the caller clearly asked for, or ""."""
+    gym, pharmacy = wants_gym_cancel(text), wants_pharmacy_refill(text)
+    if gym and pharmacy:
+        return ""
+    return "gym" if gym else "pharmacy" if pharmacy else ""
+
+
+def mentioned_task(text: str) -> str:
+    """The id of a task the caller mentioned without clearly asking for it."""
+    if wants_gym_help(text):
+        return "gym"
+    value = text or ""
+    if requested_task(value) or _NOT_REFILL.search(value) or wants_stop_task(value) or wants_keep_task(value):
+        return ""
+    if _UNDO_REFILL.search(value) or _HALT.search(value) or re.search(r"\bno need\b|\balready\b", value, re.IGNORECASE):
+        return ""
+    if wants_status(value) or wants_recheck(value):
+        return ""
+    return "pharmacy" if _PHARMACY.search(value) else ""
 
 
 def wants_stop_task(text: str, *, answering: bool = False) -> bool:
@@ -132,7 +202,7 @@ def wants_end_call(text: str) -> bool:
         return False
     if _NOT_ENDING.search(value) or wants_keep_task(value):
         return False
-    return not (wants_gym_cancel(value) or wants_recheck(value) or wants_status(value))
+    return not (requested_task(value) or wants_recheck(value) or wants_status(value))
 
 
 def wants_status(text: str) -> bool:
@@ -142,10 +212,10 @@ def wants_status(text: str) -> bool:
 _RECHECK = re.compile(
     r"\b("
     r"check again"
-    r"|call (?:the gym )?again"
-    r"|confirm with the gym"
-    r"|check with the gym"
-    r"|try the gym again"
+    r"|call (?:the (?:gym|pharmacy) )?again"
+    r"|confirm with the (?:gym|pharmacy)"
+    r"|check with the (?:gym|pharmacy)"
+    r"|try the (?:gym|pharmacy) again"
     r"|try again"
     r")\b",
     re.IGNORECASE,
@@ -204,11 +274,13 @@ _DETAIL = re.compile(
 )
 
 
-def is_answer(question: str, text: str, *, offer: bool = False) -> bool:
+def is_answer(question: str, text: str, *, offer: bool = False, chosen: bool = False) -> bool:
     """True when the caller's words answer the company's question, not ask a new one."""
     value = (text or "").strip()
     if not value:
         return False
+    if chosen:
+        return True
     asks = value.endswith("?") or bool(_QUESTION_START.search(value))
     if offer or "offer" in (question or "").lower():
         if asks and not offer_choice(value, bare=False):
@@ -227,6 +299,6 @@ def wants_yes(text: str) -> bool:
 def wants_retry(text: str) -> bool:
     """A clear yes to trying a failed company call again."""
     value = (text or "").strip()
-    if wants_recheck(value) or wants_gym_cancel(value):
+    if wants_recheck(value) or requested_task(value):
         return True
     return wants_yes(value) and len(value.split()) <= 4

@@ -4,7 +4,7 @@
 **Track:** Track 1 — The Voice AI Agent  
 **Stack:** Python + FastAPI + Twilio Conversation Relay + Google Gemini (free tier)  
 **License:** MIT  
-**Status:** Phase 4A — live-verified on 2026-12-29 and 2026-12-30
+**Status:** Phase 4B — pharmacy live-tested on 2026-12-30; Phase 4A live-verified on 2026-12-29 and 2026-12-30
 
 Sidecar is a **consumer phone helper**. You call Sidecar and stay on the line. Sidecar phones the company on a second call, gets through the menus and the hold, and talks to the representative. Whenever the company needs something only you can answer, such as your date of birth or whether to take a retention offer, Sidecar asks you by voice and passes your answer on. You never speak to the company, and you still make every decision. When it is done, you hear the reference and get it by text.
 
@@ -21,14 +21,16 @@ Sidecar is a **consumer phone helper**. You call Sidecar and stay on the line. S
 5. Sam offers three months at half price. Sidecar asks you, and says exactly what you decided.  
 6. Sidecar tells you the outcome and the reference Sam read out, and texts you a receipt.
 
+You can also ask Sidecar to refill your prescription. It then calls Riverside Pharmacy, types in the prescription number you give it, and asks you which pickup time you want.
+
 Throughout, you can ask what is happening or tell Sidecar to stop.
 
 **Two calls:**
 
 - **You ↔ Sidecar** — natural voice (Conversation Relay). This is what judges hear.  
-- **Sidecar ↔ Northline Gym** — a second call. Gemini decides each move, and code guardrails check every move against what was actually heard. A rule-based brain takes over if Gemini is unavailable.
+- **Sidecar ↔ Northline Gym or Riverside Pharmacy** — a second call. Gemini decides each move, and code guardrails check every move against what was actually heard. A rule-based brain takes over if Gemini is unavailable.
 
-The judged path uses a mock gym we control, not a live company line. Demo member: **Alex Morgan, born 14 March 1990.**
+The judged path uses mock companies we control, not a live company line. Demo member: **Alex Morgan, born 14 March 1990.** Demo prescription number: **482913**.
 
 ---
 
@@ -38,7 +40,7 @@ The judged path uses a mock gym we control, not a live company line. Demo member
 
 1. Python 3.10+  
 2. Free Gemini API key from [Google AI Studio](https://aistudio.google.com/app/apikey)  
-3. Twilio account + **two** voice numbers (hackathon promo credit; trial alone does **not** include Conversation Relay)  
+3. Twilio account + **three** voice numbers (two if you only use the gym) (hackathon promo credit; trial alone does **not** include Conversation Relay)  
 4. Accept the Twilio Voice **AI/ML Features Addendum** in Console  
 5. A free tunnel such as [ngrok](https://ngrok.com/) (`ngrok http 8080`)
 
@@ -59,13 +61,14 @@ Edit `.env`:
 - `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` — Twilio credentials  
 - `TWILIO_FROM_NUMBER` — Sidecar number in E.164 form  
 - `MOCK_IVR_NUMBER` — mock gym number in E.164 form  
+- `MOCK_PHARMACY_NUMBER` — mock pharmacy number in E.164 form  
 - `GEMINI_MODEL` — default `gemini-3.5-flash-lite`  
 - `GEMINI_FALLBACK_MODEL` — default `gemini-3.1-flash-lite`  
 - `TWILIO_VALIDATE_SIGNATURES` — default `true`; live Twilio calls should keep this on
 - `AGENT_MODEL` — company-call brain, default `gemini-3.1-flash-lite` (its own free-tier quota)
 - `AGENT_USE_GEMINI` — default `true`; `false` uses the rule-based brain only
 - `REP_TTS_VOICE` — Sam's voice, default `en-US-Journey-F`
-- `GYM_SHUFFLE_MENUS` — default `true`; shuffles the gym's menu keys per call
+- `GYM_SHUFFLE_MENUS` — default `true`; shuffles both companies' menu keys per call
 - `SMS_RECEIPTS` / `SMS_FROM` — text receipt, default on, sent from `Sidecar` (does not reach US numbers)
 
 ### Run
@@ -91,6 +94,13 @@ Health check: `http://localhost:8080/health`
 - Method: `HTTP POST`
 
 Call the Sidecar number and say "Cancel my gym membership." When Sidecar asks for your details, say "Alex Morgan, fourteenth of March 1990." When it asks about the offer, say no to cancel, or yes to take the half-price months. Sidecar should report the reference Sam read out and text it to you.
+
+**Pharmacy number** → A call comes in:
+
+- Webhook: `https://YOUR_PUBLIC_HOST/pharmacy`  
+- Method: `HTTP POST`
+
+Say "Refill my prescription." When Sidecar asks for the prescription number, say "4 8 2 9 1 3." When it asks about pickup, choose this afternoon or tomorrow morning.
 
 ### Check without a phone
 
@@ -147,7 +157,9 @@ The emulator runs the real server and plays the caller, the gym's phone tree, an
 
 **Phase 4A is built**: 89 unit tests pass, and the rule-based brain passes 400 of 400 simulated gym calls (300 with speech-to-text noise). Live phone calls on 2026-12-29 and 2026-12-30 completed a cancellation and an accepted offer, and both delivered the text receipt.
 
-**Then:** Phase 4B adds Riverside Pharmacy (prescription refill) and a live split-screen dashboard. Phase 5 is the submission pack.
+**Phase 4B is in progress**: Riverside Pharmacy and the shared brain are built, and a live pharmacy call on 2026-12-30 booked a refill and delivered the text receipt.
+
+**Then:** a live split-screen dashboard. Phase 5 is the submission pack.
 
 ---
 

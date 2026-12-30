@@ -67,6 +67,93 @@ def offer_choice(text: str, *, bare: bool = True) -> str:
     return ACCEPT if yes else DECLINE
 
 
+_OPTION_STOP = frozenset("this the a an at on in or to it of for and".split())
+_OPTION_ALIASES = {
+    "today": "afternoon",
+    "tonight": "afternoon",
+    "first": 0,
+    "earlier": 0,
+    "earliest": 0,
+    "sooner": 0,
+    "soonest": 0,
+    "second": 1,
+    "latter": 1,
+}
+
+
+_REJECTS_BEFORE = re.compile(
+    r"\b(?:not|never|don['’]?t|do not|doesn['’]?t|does not|won['’]?t|will not|wouldn['’]?t|can['’]?t|cannot|can not|"
+    r"couldn['’]?t|unable|isn['’]?t|rather than|instead of|other than|except|apart from|anything but|any ?time but|"
+    r"over|better than|prefer \w+ to|busy|unavailable|avoid|skip)\b"
+    r"(?:\s+(?:to|do|make|it|come|go|be|able|want|wants|like|likes|need|really|think|i|they|we|can|could|would|will|"
+    r"collect|pick|up|get|take|have|choose|prefer|on|at|in|this|the|for|available|free|work|works|possible|good|please))*\s*$"
+)
+_REJECTS_AFTER = re.compile(
+    r"^(?:\s+(?:morning|afternoon|evening|one|option|time))*\s+"
+    r"(?:(?:is|was|would be|will be)\s+(?:not|no good|bad|impossible|too|out|busy)|"
+    r"isn['’]?t|wasn['’]?t|doesn['’]?t|does not|won['’]?t|will not|can['’]?t|cannot)\b"
+)
+_ASKS_ABOUT = re.compile(
+    r"^\s*(?:which|what|when|where|why|how(?! about)|is|are|do|does|did|will they|would they)\b"
+)
+_NO_CHOICE = re.compile(r"\b(?:neither|either|whichever|whatever|any ?time|both|none)\b")
+
+
+def _option_words(options: tuple[str, ...]) -> list[set[str]]:
+    words = [set(re.findall(r"[a-z0-9]+", option.lower())) - _OPTION_STOP for option in options]
+    shared = set.intersection(*words) if len(words) > 1 else set()
+    keys = [w - shared for w in words]
+    for alias, target in _OPTION_ALIASES.items():
+        if isinstance(target, str):
+            for index, option_words in enumerate(words):
+                if target in option_words and not any(alias in other for other in words):
+                    keys[index].add(alias)
+    return keys
+
+
+def pick_option(text: str, options: tuple[str, ...]) -> str:
+    """The one option these words choose, or "" when none or several match."""
+    value = (text or "").lower().replace("’", "'")
+    if not options or _UNSURE.search(value) or _ASKS_ABOUT.search(value):
+        return ""
+    keys = _option_words(options)
+    hits: list[tuple[int, int, int]] = []
+    for index, option_words in enumerate(keys):
+        for word in option_words:
+            hits.extend((m.start(), m.end(), index) for m in re.finditer(rf"\b{re.escape(word)}\b", value))
+    if not hits:
+        for alias, target in _OPTION_ALIASES.items():
+            if isinstance(target, int) and target < len(options):
+                hits.extend((m.start(), m.end(), target) for m in re.finditer(rf"\b{alias}\b", value))
+    if not hits or (_NO_CHOICE.search(value) and not re.search(r"\beither\b.*\bor\b", value)):
+        return ""
+    hits.sort()
+    # Join neighbouring words of the same option, such as "tomorrow morning".
+    spans: list[list[int]] = []
+    for start, end, index in hits:
+        if spans and spans[-1][2] == index and re.fullmatch(r"\s*(?:in the\s*)?", value[spans[-1][1] : start]):
+            spans[-1][1] = end
+        else:
+            spans.append([start, end, index])
+    chosen: set[int] = set()
+    rejected: set[int] = set()
+    previous_end = 0
+    for start, end, index in spans:
+        before = value[previous_end:start]
+        after = value[end:]
+        if _REJECTS_BEFORE.search(before) or _REJECTS_AFTER.search(after):
+            rejected.add(index)
+        else:
+            chosen.add(index)
+        previous_end = end
+    if chosen & rejected or len(chosen) > 1:
+        return ""
+    if chosen:
+        return options[chosen.pop()]
+    left = [i for i in range(len(options)) if i not in rejected]
+    return options[left[0]] if len(left) == 1 and rejected else ""
+
+
 def mentions_offer_choice(text: str) -> bool:
     value = _FILLER.sub(" ", text or "")
     return any(pattern.search(value) for _choice, pattern in _PHRASES)

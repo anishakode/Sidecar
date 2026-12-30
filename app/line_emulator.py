@@ -99,7 +99,8 @@ def stt(text: str, rng: random.Random, noisy: bool) -> str:
 
 
 def _is_offer_question(text: str) -> bool:
-    return "offer" in text.lower() and "?" in text
+    lowered = text.lower()
+    return "?" in text and ("offer" in lowered or "tomorrow" in lowered)
 
 
 class Voice:
@@ -231,6 +232,20 @@ class Scenario:
     drop_task_socket: bool = False
     goodbye: str = ""
     max_questions: int = 2
+    company: str = "gym"
+    slot: str = ""
+
+
+def _pharmacy(name: str, **changes: Any) -> Scenario:
+    base: dict[str, Any] = dict(
+        details=(("It's 482913.",),),
+        decisions=("Tomorrow morning, please.",),
+        expect="refill_booked",
+        opening="Refill my prescription.",
+        company="pharmacy",
+        slot="tomorrow morning",
+    )
+    return Scenario(name, **{**base, **changes})
 
 
 SCENARIOS: tuple[Scenario, ...] = (
@@ -260,6 +275,15 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario("stop during hold", stop_on_hold=True, expect="stopped"),
     Scenario("hang up during hold", hang_up_on_hold=True, expect="hung_up"),
     Scenario("line drops during hold", hang_up_on_hold=True, hang_up_abruptly=True, expect="hung_up"),
+    _pharmacy("pharmacy refill"),
+    _pharmacy("pharmacy today", details=(("4 8 2 9 1 3",),), decisions=("Today is fine.",), slot="this afternoon"),
+    _pharmacy("pharmacy wrong number", details=(("482931.",), ("Sorry, 482913.",)), max_questions=3),
+    _pharmacy("pharmacy number in two breaths", details=(("Four eight two", "nine one three."),)),
+    _pharmacy("pharmacy unsure", decisions=("I'm not sure.", "Tomorrow."), max_questions=3),
+    _pharmacy("pharmacy quiet", silent_first_question=True),
+    _pharmacy("pharmacy interrupts", interrupt_offer=True, max_questions=3),
+    _pharmacy("pharmacy goodbye", goodbye="Thanks, goodbye."),
+    _pharmacy("pharmacy stop", stop_on_hold=True, expect="stopped"),
 )
 
 
@@ -276,7 +300,7 @@ class FakeChat:
         return None
 
     def reply(self, call_sid: str, user_text: str, context: str = "") -> str:
-        return "I am here with you. I am still working on the gym call."
+        return "I am here with you. I am still working on the call."
 
     def remember_spoken(self, call_sid: str | None, spoken: str) -> None:
         return None
@@ -319,6 +343,7 @@ class CallRecord:
     receipts: list[tuple[str, str]] = field(default_factory=list)
     hangups: list[str] = field(default_factory=list)
     outbound_sid: str = ""
+    dialed: str = ""
     company_ended_by: str = ""
     started: float = field(default_factory=time.monotonic)
     finished: float = 0.0
@@ -400,10 +425,12 @@ class Emulator:
 
     # --- stubs called by the server from worker threads
 
-    def place_call(self, _settings: Any, user_call_sid: str) -> str:
+    def place_call(self, settings: Any, user_call_sid: str, to: str = "") -> str:
         outbound = self.sid("out")
         record = self.records_by_user[user_call_sid]
         record.outbound_sid = outbound
+        record.dialed = to or settings.mock_ivr_number
+        self.pharmacy_number = settings.mock_pharmacy_number
         future = asyncio.run_coroutine_threadsafe(self._start_company(record, outbound), self.loop)
         future.result(timeout=5)
         return outbound
@@ -477,7 +504,8 @@ class CompanyCall:
             self.task_ws = await self.em.connect(relay.get("url", ""))
             await self.task_ws.send(json.dumps(self._task_setup("initial")))
             self.readers.append(asyncio.create_task(self._read_task()))
-            document = await self.em.post("/ivr", {"CallSid": self.gym_sid, "From": "+441353885285"})
+            entry = "/pharmacy" if self.record.dialed == self.em.pharmacy_number else "/ivr"
+            document = await self.em.post(entry, {"CallSid": self.gym_sid, "From": "+441353885285"})
             self.ivr_task = asyncio.create_task(self._run_document(document))
             await self.ivr_task
         except asyncio.CancelledError:
@@ -518,7 +546,7 @@ class CompanyCall:
             "type": "setup",
             "callSid": self.outbound_sid,
             "from": "+441353885285",
-            "to": "+441388435861",
+            "to": self.record.dialed,
             "connectionType": connection_type,
             "customParameters": self.task_params,
         }
@@ -634,6 +662,7 @@ class CompanyCall:
     # --- the gym's TwiML
 
     async def _run_document(self, document: str) -> None:
+        from app import pharmacy
         from app.company import INFO, INVALID_LINE, NO_INPUT_LINE, QUEUE_WRONG
 
         root = ET.fromstring(document)
@@ -647,7 +676,9 @@ class CompanyCall:
                 await asyncio.sleep(int(verb.get("length", "1")) * self.em.pause_scale)
             elif tag == "Gather":
                 spoken = " ".join((say.text or "") for say in verb.findall("Say"))
-                if INVALID_LINE in spoken or QUEUE_WRONG in spoken or any(text in spoken for text in INFO.values()):
+                if INVALID_LINE in spoken or QUEUE_WRONG in spoken or any(
+                    text in spoken for text in (*INFO.values(), *pharmacy.INFO.values())
+                ):
                     self.record.wrong_presses += 1
                 if NO_INPUT_LINE and NO_INPUT_LINE in spoken:
                     self.record.menu_repeats += 1
@@ -667,6 +698,13 @@ class CompanyCall:
                         digit = ""
                 if not digit_wait.done():
                     digit_wait.cancel()
+                limit = int(verb.get("numDigits", "1"))
+                finish = verb.get("finishOnKey", "")
+                while digit and len(digit) < limit and not self.dtmf.empty():
+                    more = self.dtmf.get_nowait()
+                    if more == finish:
+                        break
+                    digit += more
                 if digit:
                     following = await self.em.post(verb.get("action", ""), {"CallSid": self.gym_sid, "Digits": digit})
                     await self._run_document(following)
@@ -859,10 +897,12 @@ class Caller:
         if text.startswith("Hi, this is Sidecar"):
             self.queue(lambda: self.say(scenario.opening))
             return
-        if "on hold" in lowered and not self.hold_actions_done:
+        hold_cue = "i typed your" if scenario.company == "pharmacy" else "on hold"
+        if hold_cue in lowered and not self.hold_actions_done:
             self.hold_actions_done = True
             if scenario.stop_on_hold:
-                self.queue(lambda: self.say(self.rng.choice(("Stop the gym call.", "Cancel the gym call.", "Stop."))))
+                name = scenario.company
+                self.queue(lambda: self.say(self.rng.choice((f"Stop the {name} call.", f"Cancel the {name} call.", "Stop."))))
                 return
             if scenario.hang_up_on_hold:
                 self.queue(self._hang_up_now)
@@ -873,7 +913,7 @@ class Caller:
         if "the reference is" in lowered or "will not guess" in lowered:
             self.queue(self._say_goodbye if scenario.goodbye else self._finish_soon)
             return
-        if text.startswith("I stopped the gym call") or "did not finish" in lowered or "took too long" in lowered:
+        if text.startswith("I stopped the ") or "did not finish" in lowered or "took too long" in lowered:
             self.queue(self._finish_soon)
             return
         if "?" in text and not text.startswith("Are you still there"):
@@ -885,11 +925,11 @@ class Caller:
         if self.scenario.silent_first_question and not self.stayed_quiet:
             self.stayed_quiet = True
             return
-        if ("offer" in lowered or "half price" in lowered) and self.decisions:
+        if ("offer" in lowered or "half price" in lowered or "tomorrow" in lowered) and self.decisions:
             decision = self.decisions.pop(0) if len(self.decisions) > 1 else self.decisions[0]
             self.queue(lambda: self.say(decision))
             return
-        if re.search(r"name|birth|details|find", lowered) and self.details:
+        if re.search(r"name|birth|details|find|prescription", lowered) and self.details:
             parts = self.details.pop(0) if len(self.details) > 1 else self.details[0]
             wants_name, wants_date = "name" in lowered, "birth" in lowered
             if wants_name != wants_date and len(parts) > 1:
@@ -924,6 +964,7 @@ class Caller:
 _RESULT_WORDS = {
     "cancelled": "cancelled your membership",
     "kept_with_offer": "kept the membership",
+    "refill_booked": "booked your refill",
 }
 _NOT_REQUESTED = re.compile(r"\b(membership number|account number|post ?code|password|card number)\b", re.I)
 
@@ -957,6 +998,13 @@ def _check(record: CallRecord, server: Any) -> None:
             fail("the gym did not cancel")
         if scenario.expect == "kept_with_offer" and "I have applied the offer" not in sam_lines:
             fail("the gym did not apply the offer")
+        if scenario.slot:
+            if f"for collection {scenario.slot}." not in sam_lines:
+                fail(f"the pharmacy did not book {scenario.slot}")
+            if results and scenario.slot not in results[0]:
+                fail(f"result line does not give the pickup time: {results[0]!r}")
+            if record.receipts and scenario.slot not in record.receipts[0][1]:
+                fail("text receipt does not give the pickup time")
         if len(record.receipts) != 1:
             fail(f"{len(record.receipts)} text receipts, wanted exactly 1")
         elif real and real not in record.receipts[0][1]:
@@ -972,8 +1020,17 @@ def _check(record: CallRecord, server: Any) -> None:
             fail("a text receipt was sent for a call that did not finish")
         if not record.hangups:
             fail("Sidecar did not hang up the company call")
-        if scenario.expect == "stopped" and not any(line.startswith("I stopped the gym call") for line in record.caller_heard):
-            fail("caller was not told the gym call stopped")
+        if scenario.expect == "stopped" and not any(
+            line.startswith(f"I stopped the {scenario.company} call") for line in record.caller_heard
+        ):
+            fail(f"caller was not told the {scenario.company} call stopped")
+
+    if record.dialed and record.dialed != server.settings.company_number(scenario.company):
+        fail(f"Sidecar dialed {record.dialed} for a {scenario.company} task")
+    if scenario.company == "pharmacy":
+        for line in record.caller_heard:
+            if not line.startswith(("Hi, this is Sidecar", "Are you still there")) and re.search(r"\bgym\b", line, re.I):
+                fail(f"Sidecar mentioned the gym on a pharmacy call: {line!r}")
 
     if record.wrong_presses:
         fail(f"{record.wrong_presses} wrong key presses")
@@ -1037,7 +1094,7 @@ async def _check_security_is_on(em: Emulator, server: Any) -> list[str]:
     failures: list[str] = []
     if not server.signatures_enabled(server.settings):
         failures.append("the server started with signature checks off")
-    for path in ("/twiml", "/twiml/task?userCallSid=CAnobody", "/call-status"):
+    for path in ("/twiml", "/twiml/task?userCallSid=CAnobody", "/call-status", "/pharmacy", "/pharmacy/entry"):
         try:
             await em.post(path, {"CallSid": "CAunsigned"}, signed=False)
             failures.append(f"unsigned POST {path} was accepted")
@@ -1102,6 +1159,7 @@ async def run_suite(args: argparse.Namespace) -> int:
     os.environ["TWILIO_AUTH_TOKEN"] = "emulator-auth-token"
     os.environ.setdefault("TWILIO_FROM_NUMBER", "+441353885285")
     os.environ.setdefault("MOCK_IVR_NUMBER", "+441388435861")
+    os.environ["MOCK_PHARMACY_NUMBER"] = "+441637801835"
 
     import uvicorn
 

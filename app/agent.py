@@ -17,9 +17,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 
+from app.goals import GYM_CANCEL, PHARMACY_REFILL, Goal  # noqa: F401
 from app.menus import MenuChoice, label_for, normalize_key_press, offered_keys, parse_menu
 from app.numbers import (
     MONTHS,
+    digit_runs,
+    normalize_keys,
     normalize_numbers,
     number_tokens,
     parse_date,
@@ -27,7 +30,7 @@ from app.numbers import (
     speakable_dates,
     spoken_digits,
 )
-from app.offers import ACCEPT, offer_choice
+
 
 logger = logging.getLogger("sidecar.agent")
 
@@ -39,51 +42,6 @@ STILL_HERE_TO_COMPANY = "Yes, I am still here. My client is just answering."
 
 LLMCall = Callable[[str, str], "str | None"]
 
-
-@dataclass(frozen=True)
-class Goal:
-    company: str
-    task: str
-    caller_phrase: str
-    menu_keywords: tuple[tuple[str, int], ...]
-    outcomes: tuple[tuple[str, str], ...]
-    opening_line: str
-
-
-GYM_CANCEL = Goal(
-    company="Northline Gym",
-    task=(
-        "Cancel the client's Northline Gym membership. The client may change "
-        "their mind if the gym makes an offer, and that is their decision."
-    ),
-    caller_phrase="cancel your membership",
-    menu_keywords=(
-        ("cancel your membership", 6),
-        ("cancel membership", 6),
-        ("membership", 3),
-        ("member services", 3),
-        ("cancel", 1),
-        ("billing", 1),
-        ("account", 1),
-        ("class", -4),
-        ("booking", -3),
-        ("opening hours", -3),
-        ("training", -2),
-        ("freeze", -2),
-        ("update", -2),
-    ),
-    outcomes=(
-        (
-            "kept_with_offer",
-            r"applied the offer|membership stays active|reference for the offer",
-        ),
-        (
-            "cancelled",
-            r"(?:i have|i've|has been|is now|have now|been) cancel+ed|cancel+ed the membership|cancellation reference is",
-        ),
-    ),
-    opening_line="My client would like to cancel their gym membership.",
-)
 
 _HOLD = re.compile(
     r"\b(please hold|on hold|in the queue|all busy|be with you shortly|next in the queue|"
@@ -99,11 +57,6 @@ _DETAILS = re.compile(
     r"\b(full name|date of birth|postcode|post code|account number|member(?:ship)? number|"
     r"first line of|security question|name and|and the date|the member'?s (?:full )?name|"
     r"prescription number|pharmacy number|surname)\b",
-    re.I,
-)
-_OFFER = re.compile(
-    r"\b(we can offer|can offer you|offer you|discount|half price|would they like|"
-    r"would you like to (?:take|keep)|instead\?)",
     re.I,
 )
 _MISMATCH = re.compile(
@@ -166,8 +119,6 @@ _NOT_CONFIRMED = re.compile(
 )
 _REFERENCE_ASK = re.compile(r"\b(?:reference|confirmation)\b", re.I)
 _REPEAT_REFERENCE = "Sorry, could you repeat the reference number, please?"
-_ACCEPT_LINE = "My client would like to take the offer."
-_DECLINE_LINE = "My client would like to decline the offer and go ahead with the cancellation."
 _NON_ANSWER = re.compile(
     r"\b(?:i (?:don['’]?t|do not) (?:know|remember|have)|dunno|not sure|no idea|can['’]?t remember|"
     r"let me think|hold on|hang on|one (?:moment|second|sec)|just a (?:moment|second|sec|minute)|wait)\b",
@@ -218,6 +169,12 @@ class TaskAgent:
     offer_question: str = ""
     offer_decision: str = ""
     offer_answer: str = ""
+    options: tuple[str, ...] = ()
+    entry_open: bool = False
+    entry_question: str = ""
+    entry_digits: str = ""
+    entry_end: str = ""
+    result_detail: str = ""
     result_outcome: str = ""
     result_reference: str = ""
     repeat_asked: bool = False
@@ -249,6 +206,9 @@ class TaskAgent:
             self.awaiting_question = ""
             self.open_offer = ""
             return self._decide("company")
+        if self.goal.entry is not None and not self.person_seen and not self.result_outcome and _GOODBYE.search(text):
+            self.awaiting_question = ""
+            return self._apply(Decision("fail", "ended", note="the phone system ended the call"))
         if self.awaiting_question:
             if _STILL_THERE.search(text):
                 return self._apply(Decision("say", "person", say=STILL_HERE_TO_COMPANY, note="still waiting on the client"))
@@ -284,13 +244,28 @@ class TaskAgent:
         self.awaiting_question = ""
         self.answers.append((question, text))
         self.transcript.append(("CLIENT", text))
+        if self.entry_open and question == self.entry_question:
+            digits = self._entry_from(text)
+            if not digits:
+                entry = self.goal.entry
+                assert entry is not None
+                again = Decision(
+                    "ask_user",
+                    "menu",
+                    question=f"I need the {entry.digits} digits of your {entry.name}. Could you say them one at a time?",
+                    note="keypad number unclear",
+                )
+                again.tell_company_to_hold = False
+                return self._apply(again)
+            self.entry_digits = digits
+            return self._decide("client")
         if self.open_offer and not self.offer_decided:
-            choice = offer_choice(text)
+            choice = self._read_choice(text)
             if not choice:
                 again = Decision(
                     "ask_user",
                     "person",
-                    question="Sorry, do you want to take the offer, or should I still cancel?",
+                    question=self._choice_again(),
                     note="decision unclear",
                 )
                 again.tell_company_to_hold = False
@@ -315,6 +290,57 @@ class TaskAgent:
     def is_offer_question(self, question: str) -> bool:
         return bool(question) and question == self.offer_question
 
+    def is_entry_question(self, question: str) -> bool:
+        return bool(question) and self.entry_open and question == self.entry_question
+
+    def answers_clearly(self, question: str, text: str) -> bool:
+        """True when these words plainly pick one of the offered options or give the keypad number."""
+        if self.is_entry_question(question):
+            return bool(self._entry_from(text))
+        return bool(self.options and self.is_offer_question(question) and self._read_choice(text))
+
+    def _entry_from(self, text: str) -> str:
+        entry = self.goal.entry
+        if entry is None:
+            return ""
+        value = normalize_numbers(text or "")
+        value = re.sub(r"\b(?:double|triple)\s+(\d)\b", lambda m: " ".join([m.group(1)] * (2 if m.group(0).lower().startswith("d") else 3)), value, flags=re.I)
+        # "oh" is a zero only when it sits inside or right before a run of digits.
+        value = re.sub(r"(?<=\d)([\s\-]+)oh\b", r"\g<1>0", value, flags=re.I)
+        value = re.sub(r"\boh(?=\s+\d)", "0", value, flags=re.I)
+        value = re.sub(r"\b(?:double|triple)\s+(\d)\b", lambda m: " ".join([m.group(1)] * (2 if m.group(0).lower().startswith("d") else 3)), value, flags=re.I)
+        found: set[str] = set()
+        for run in digit_runs(value):
+            if len(run) == 2 * entry.digits and run[: entry.digits] == run[entry.digits :]:
+                run = run[: entry.digits]
+            if len(run) == entry.digits:
+                found.add(run)
+        if not found:
+            # "I have one, 482913": a stray word-number before the number itself.
+            found = set(re.findall(rf"\b\d,\s*(\d{{{entry.digits}}})(?![\s,.\-]*\d)", value))
+        return found.pop() if len(found) == 1 else ""
+
+    def _read_choice(self, text: str, *, bare: bool = True) -> str:
+        choice = self.goal.choice
+        return choice.read(text, self.options, bare=bare) if choice else ""
+
+    def _choice_heard(self, text: str) -> bool:
+        choice = self.goal.choice
+        return bool(choice and re.search(choice.trigger, text or "", re.I))
+
+    def _choice_again(self) -> str:
+        choice = self.goal.choice
+        assert choice is not None
+        return choice.again.format(options=" or ".join(self.options))
+
+    def on_company_during_relay(self, heard: str) -> bool:
+        """Drop a "still there?" that crossed with the client's answer. True if it was dropped."""
+        text = (heard or "").strip()
+        if not text or self.finished or not _STILL_THERE.search(text) or len(text.split()) > 10:
+            return False
+        self.transcript.append(("COMPANY, BEFORE YOUR LAST REPLY", text))
+        return True
+
     def on_company_before_press(self, heard: str) -> None:
         """Company speech that was heard before the last key press but processed after it."""
         text = (heard or "").strip()
@@ -338,7 +364,9 @@ class TaskAgent:
     def needs_follow_up(self, question: str, answer: str) -> bool:
         """True when this answer leaves out a detail and Sidecar would ask the client again."""
         if self.is_offer_question(question):
-            return not offer_choice(answer)
+            return not self._read_choice(answer)
+        if self.is_entry_question(question):
+            return not self._entry_from(answer)
         if _is_non_answer(answer):
             return True
         if self.followed_up:
@@ -362,12 +390,38 @@ class TaskAgent:
                 match = _REP_NAME.search(text)
                 self.rep_name = match.group(1) if match else ""
             self.person_seen = True
+        entry = self.goal.entry
+        if entry is not None and not self.person_seen and _GOODBYE.search(text):
+            self.entry_open = False
+            self.entry_question = ""
+        elif entry is not None and not self.person_seen and (
+            re.search(entry.trigger, self.menu_text, re.I)
+            or (self.pressed and self.pressed[-1][1] == entry.name and _MISMATCH.search(self.menu_text))
+        ):
+            if not self.entry_open:
+                self.entry_digits = ""
+            self.entry_open = True
+            self.entry_end = "#" if re.search(r"#", normalize_keys(self.menu_text)) else self.entry_end
+        if self.person_seen:
+            self.entry_open = False
         outcome = self._heard_outcome(text)
+        if (outcome or self.result_outcome) and self.goal.result_detail and not self.result_detail:
+            detail = re.search(self.goal.result_detail, self._since_sidecar(), re.I)
+            if detail:
+                heard = detail.group(1).strip(" ,").lower()
+                self.result_detail = self._read_choice(heard) if self.options else heard
         if outcome:
             self.result_outcome = outcome
             self.open_offer = ""
-        elif self.person_seen and _OFFER.search(text):
-            if not self.offer_decided:
+        elif self.person_seen and not self.offer_decided and self.goal.choice:
+            choice = self.goal.choice
+            if choice.kind == "options":
+                recent = self._since_sidecar() or text
+                found = choice.options_in(recent) if self._choice_heard(recent) else ()
+                if found:
+                    self.options = found
+                    self.open_offer = recent
+            elif self._choice_heard(text):
                 self.open_offer = f"{self.open_offer} {text}".strip() if self.open_offer else text
         codes = reference_codes(text)
         if codes and self.result_outcome:
@@ -380,6 +434,14 @@ class TaskAgent:
                 if not _NOT_CONFIRMED.search(text[: match.start()]):
                     return outcome
         return ""
+
+    def _since_sidecar(self) -> str:
+        parts: list[str] = []
+        for role, text in reversed(self.transcript):
+            if role != "COMPANY":
+                break
+            parts.append(text)
+        return " ".join(reversed(parts))
 
     def recent_company(self) -> str:
         """What the company said since Sidecar's last decision, including a decision to wait."""
@@ -498,8 +560,15 @@ class TaskAgent:
             lines.append("WHAT THE CLIENT HAS TOLD YOU: nothing yet.")
         if self.open_offer and not self.offer_decided:
             lines.append(f"OPEN OFFER THAT NEEDS THE CLIENT'S DECISION: {self.open_offer}")
+        if self.offer_decision and not self.result_outcome:
+            lines.append(f"THE CLIENT DECIDED: {self._decision_line().say}")
+        if self.entry_open and self.goal.entry:
+            if self.entry_digits:
+                lines.append(f"KEYPAD ENTRY: press exactly {self.entry_digits}{self.entry_end}")
+            else:
+                lines.append(f"KEYPAD ENTRY: the phone system wants the client's {self.goal.entry.name}. Ask the client for it.")
         choices = parse_menu(self.menu_text)
-        if choices and not self.person_seen:
+        if choices and not self.person_seen and not self.entry_open:
             listed = "; ".join(f"{c.key} = {c.label or '(no label)'}" for c in choices)
             lines.append(f"KEYS OFFERED SINCE YOUR LAST KEY PRESS: {listed}")
         if self.pressed:
@@ -539,6 +608,8 @@ class TaskAgent:
             return Decision("done", "person", say="Thank you. Goodbye.", outcome=self.result_outcome, note="reference still not clear")
 
         if not self.person_seen:
+            if self.entry_open:
+                return self._entry_ask()
             choices = parse_menu(self.menu_text)
             keep = [c for c in choices if re.search(r"keep your place|stay in the queue|hold your place", c.label, re.I)]
             if keep:
@@ -559,12 +630,12 @@ class TaskAgent:
             return Decision(
                 "ask_user",
                 "person",
-                question="They could not find a member with those details. Can you check your full name and date of birth?",
+                question=self.goal.mismatch_question,
                 note="verification failed",
             )
         if self.open_offer and not self.offer_decided:
             return Decision("ask_user", "person", question=self._offer_question(), note="offer needs the client's decision")
-        if self.offer_decision and (_OFFER.search(last) or re.search(r"\boffer\b", last, re.I)) and self.company_turn_complete(last):
+        if self.offer_decision and self._choice_repeated(last) and self.company_turn_complete(last):
             return self._decision_line()
         if _DETAILS.search(last):
             return Decision("ask_user", "person", question=self._details_question(last), note="company needs client details")
@@ -582,15 +653,35 @@ class TaskAgent:
 
     def _rules_for_answer(self) -> Decision:
         question, answer = self.answers[-1]
+        if self.entry_open and self.entry_digits:
+            return self._entry_press()
         if self.offer_decision and self.is_offer_question(question):
             return self._decision_line()
         combined = " ".join(self.relay_parts) or answer
         return Decision("say", "person", say=f"Thanks for waiting. My client says: {combined}", note="relay the client's answer")
 
     def _decision_line(self) -> Decision:
-        if self.offer_decision == ACCEPT:
-            return Decision("say", "person", say=_ACCEPT_LINE, note="client accepted the offer")
-        return Decision("say", "person", say=_DECLINE_LINE, note="client declined the offer")
+        choice = self.goal.choice
+        assert choice is not None
+        return Decision("say", "person", say=choice.line_for(self.offer_decision), note=f"client chose: {self.offer_decision}")
+
+    def _choice_repeated(self, text: str) -> bool:
+        choice = self.goal.choice
+        return bool(choice and (self._choice_heard(text) or re.search(choice.repeat, text or "", re.I)))
+
+    def _entry_ask(self) -> Decision:
+        entry = self.goal.entry
+        assert entry is not None
+        if _MISMATCH.search(self.menu_text):
+            question = f"They could not find that {entry.name}. What is the correct one?"
+        else:
+            question = f"{self.goal.company} needs your {entry.name}. What is it?"
+        decision = Decision("ask_user", "menu", question=question, note=f"keypad needs the {entry.name}")
+        decision.tell_company_to_hold = False
+        return decision
+
+    def _entry_press(self) -> Decision:
+        return Decision("press", "menu", digits=self.entry_digits + self.entry_end, note="typed the client's number")
 
     def _best_choice(self, choices: list[MenuChoice]) -> tuple[MenuChoice | None, int]:
         best: MenuChoice | None = None
@@ -608,11 +699,14 @@ class TaskAgent:
         return (_plain(choice.label) or f"key {choice.key}") in self.dead_ends
 
     def _offer_question(self) -> str:
+        choice = self.goal.choice
+        assert choice is not None
+        if choice.kind == "options":
+            return choice.question.format(options=" or ".join(self.options))
         match = re.search(r"offer (?:you )?(.+?)(?:[.!?](?!\d)|$)", self.open_offer, re.I)
         offer = match.group(1).strip().rstrip(" ,;:") if match else ""
         offer = re.sub(r"\b0\.5 price\b", "half price", offer, flags=re.I)
-        offer = offer or "a deal"
-        return f"They are offering {offer}. Do you want to take the offer, or should I still cancel?"
+        return choice.question.format(offer=offer or "a deal")
 
     def _details_question(self, last: str) -> str:
         items = [name for name, pattern in _DETAIL_ITEMS if pattern.search(last)]
@@ -630,6 +724,9 @@ class TaskAgent:
 
         if self.result_outcome and trigger != "client":
             return self._guard_result(decision)
+
+        if self.entry_open and not self.person_seen:
+            return self._guard_entry(decision, trigger)
 
         if decision.action == "fail" and decision.source == "gemini":
             recent = self.recent_company()
@@ -681,6 +778,8 @@ class TaskAgent:
                     "tried to answer an offer without the client",
                 )
             if decision.source == "gemini":
+                if trigger == "company" and self._repeats_relay(say):
+                    return self._replace(decision, self._rules(trigger), "repeated the client's answer")
                 if self._contradicts_client(say, trigger):
                     return self._replace(decision, self._decision_line(), "speech did not match the client's decision")
                 if trigger == "company" and self._details_unknown():
@@ -698,7 +797,7 @@ class TaskAgent:
                 return self._replace(decision, self._decision_line(), "asked again after the client decided")
             if trigger == "company" and not self._company_needs_client():
                 return self._replace(decision, self._guard_rules(trigger), "asked the client when the company asked for nothing")
-            if trigger == "company" and self.offer_decision and _OFFER.search(self.recent_company()):
+            if trigger == "company" and self.offer_decision and self._choice_heard(self.recent_company()):
                 return self._replace(decision, self._decision_line(), "asked again after the client decided")
             unrequested = self._unrequested_items(question)
             if unrequested:
@@ -709,6 +808,9 @@ class TaskAgent:
                     Decision("say", "person", say=self.goal.opening_line, note="introduce ourselves first"),
                     "asked the client before the company asked for anything",
                 )
+            if self.options and self.open_offer and not self.offer_decided and decision.source == "gemini":
+                if not all(option in question.lower() for option in self.options):
+                    return self._replace(decision, self._rules(trigger), "question did not give the client both choices")
             decision.question = question
 
         if decision.action == "done":
@@ -717,6 +819,26 @@ class TaskAgent:
             return self._replace(decision, Decision("wait", decision.company_state, note="no confirmed result yet"), "claimed done without a confirmation")
 
         return decision
+
+    def _guard_entry(self, decision: Decision, trigger: str) -> Decision:
+        """Keypad entry only ever types the digits the client just gave."""
+        expected = self._entry_press() if trigger == "client" and self.entry_digits else self._entry_ask()
+        if expected.action == "press":
+            typed = re.sub(r"\D", "", normalize_keys(decision.digits))
+            if decision.action == "press" and typed == self.entry_digits:
+                decision.digits = expected.digits
+                decision.company_state = "menu"
+                return decision
+            return self._replace(decision, expected, "keypad entry did not match the client's number")
+        entry = self.goal.entry
+        assert entry is not None
+        question = _two_sentences(decision.question)
+        if decision.action == "ask_user" and entry.name.split()[0] in question.lower() and not self._unrequested_items(question):
+            decision.question = question
+            decision.company_state = "menu"
+            decision.tell_company_to_hold = False
+            return decision
+        return self._replace(decision, expected, f"the phone system needs the client's {entry.name}")
 
     def _guard_result(self, decision: Decision) -> Decision:
         """Once the company confirms, only the reference and a goodbye are left."""
@@ -794,12 +916,23 @@ class TaskAgent:
             return word
         return ""
 
+    def _repeats_relay(self, say: str) -> bool:
+        """The company only checked we were there, and Gemini would say the client's answer again."""
+        recent = self.recent_company()
+        if not _STILL_THERE.search(recent) or len(recent.split()) > 10:
+            return False
+        said = [text for role, text in self.transcript if role == "YOU"]
+        if not said:
+            return False
+        same = SequenceMatcher(None, _plain(say), _plain(said[-1])).ratio() >= 0.6
+        return same or bool(self.offer_decision and self._read_choice(say, bare=False))
+
     def _contradicts_client(self, say: str, trigger: str) -> bool:
         if not self.offer_decision:
             return False
         if trigger == "client" and not self.is_offer_question(self.answers[-1][0]):
             return False
-        said = offer_choice(say, bare=False)
+        said = self._read_choice(say, bare=False)
         if trigger == "client":
             return said != self.offer_decision
         return bool(said) and said != self.offer_decision
@@ -814,7 +947,16 @@ class TaskAgent:
     # ------------------------------------------------------------ applying
 
     def _apply(self, decision: Decision) -> Decision:
-        if decision.action == "press":
+        if decision.action == "press" and self.entry_open and self.goal.entry:
+            name = self.goal.entry.name
+            self.pressed.append((decision.digits, name))
+            self.transcript.append(("YOU PRESSED", f"{decision.digits} ({name})"))
+            self.menu_text = ""
+            self.entry_open = False
+            self.entry_question = ""
+            self.entry_digits = ""
+            decision.caller_update = f"I typed your {name} in."
+        elif decision.action == "press":
             label = label_for(self.menu_text, decision.digits)
             self.pressed.append((decision.digits, label))
             self.transcript.append(("YOU PRESSED", f"{decision.digits} ({label or 'no label'})"))
@@ -851,6 +993,7 @@ class TaskAgent:
         elif decision.action == "ask_user":
             self.awaiting_question = decision.question
             self.offer_question = decision.question if self.open_offer and not self.offer_decided else ""
+            self.entry_question = decision.question if self.entry_open else ""
             self.transcript.append(("YOU ASKED THE CLIENT", decision.question))
             decision.caller_update = decision.question
             decision.caller_update_kind = "question"
@@ -868,10 +1011,9 @@ class TaskAgent:
         return decision
 
     def result_line(self) -> str:
-        if self.result_outcome == "kept_with_offer":
-            line = "Done. You kept the membership with their offer."
-        else:
-            line = f"Done. {self.goal.company} cancelled your membership."
+        line = f"Done. {self.goal.result_for(self.result_outcome, self.result_detail)}"
+        if self.options and self.offer_decision and self.result_detail and self.result_detail != self.offer_decision:
+            line = f"{line} That is different from what you chose, which was {self.offer_decision}."
         if self.overtaken_question:
             line = f"{line} They went ahead before I could pass on your answer."
         if self.result_reference:
@@ -971,6 +1113,8 @@ Phone menus:
   wait for the rest.
 - If you reach the wrong place, use the key the menu offers to go back.
 - On hold, wait. If asked to press a key to keep your place, press it.
+- If the phone system asks for a number on the keypad, ask the client for
+  it, then press exactly the digits the client gave.
 
 Talking to a person:
 - Keep each turn to one or two short sentences.
@@ -990,9 +1134,8 @@ Talking to a person:
   everything they need in one short, plain question.
 - Never accept or decline an offer, fee, or change by yourself. Ask your
   client, then pass on the client's decision in plain words.
-- When the client has decided about an offer, say the decision clearly,
-  for example "My client would like to decline the offer and go ahead with
-  the cancellation."
+- When the client has decided about an offer or a choice, say the decision
+  clearly in the words the company used.
 - If you did not catch a reference number, ask them to repeat it once.
 - Only use done after the company has clearly confirmed the result.
 

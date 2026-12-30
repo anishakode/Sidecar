@@ -39,12 +39,13 @@ def task_relay_twiml(
     provider: str,
     voice: str,
     user_call_sid: str,
+    hints: str = TASK_HINTS,
 ) -> str:
     """Company-leg Conversation Relay: hear the company, press keys, and talk to its staff."""
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <Response>
   <Connect>
-    <ConversationRelay url="{_attr(ws_url)}" ttsProvider="{_attr(provider)}" voice="{_attr(voice)}" hints="{_attr(TASK_HINTS)}" interruptible="none" reportInputDuringAgentSpeech="speech" partialPrompts="true" applicationReconnect="true">
+    <ConversationRelay url="{_attr(ws_url)}" ttsProvider="{_attr(provider)}" voice="{_attr(voice)}" hints="{_attr(hints or TASK_HINTS)}" interruptible="none" reportInputDuringAgentSpeech="speech" partialPrompts="true" applicationReconnect="true">
       <Parameter name="userCallSid" value="{_attr(user_call_sid)}" />
     </ConversationRelay>
   </Connect>
