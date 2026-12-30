@@ -14,6 +14,13 @@ from dataclasses import dataclass, field
 from datetime import date
 
 
+_NOT_FIRST_NAMES = frozenset(
+    "is was am are be the a an and or of for to as by with says said say name named surname last family "
+    "member client mr mrs ms miss mx dr sir madam it its that this yes no okay ok sure sorry thanks "
+    "please um uh er well so just actually".split()
+)
+
+
 @dataclass(frozen=True)
 class Member:
     first: str
@@ -60,6 +67,28 @@ class MockCRM:
                 if len(word) >= 4 and difflib.SequenceMatcher(None, word, target).ratio() >= 0.8:
                     return member.surname
         return None
+
+    def first_name_given(self, text: str, surname: str) -> str:
+        """The first name spoken right before this surname, or "" if none was."""
+        words = re.findall(r"[A-Za-z][A-Za-z'\-]*|[,.:;?!]", text or "")
+        target = surname.lower()
+        for before, word in zip(words, words[1:]):
+            low = word.lower()
+            if low != target and (len(low) < 4 or difflib.SequenceMatcher(None, low, target).ratio() < 0.8):
+                continue
+            name = before.lower()
+            if name.isalpha() and len(name) > 1 and name not in _NOT_FIRST_NAMES:
+                return name
+        return ""
+
+    def first_name_matches(self, surname: str, first: str) -> bool:
+        if not first:
+            return True
+        for member in self.members:
+            if member.surname.lower() == surname.lower():
+                known = member.first.lower()
+                return first == known or first.startswith(known) or difflib.SequenceMatcher(None, first, known).ratio() >= 0.6
+        return False
 
     def match(self, surname: str, dob: date) -> Member | None:
         for member in self.members:

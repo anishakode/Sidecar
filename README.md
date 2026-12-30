@@ -4,9 +4,9 @@
 **Track:** Track 1 — The Voice AI Agent  
 **Stack:** Python + FastAPI + Twilio Conversation Relay + Google Gemini (free tier)  
 **License:** MIT  
-**Status:** Phase 4B — pharmacy and live dashboard live-tested on 2026-12-30; Phase 4A live-verified on 2026-12-29 and 2026-12-30
+**Status:** Phase 4C — Fly.io hosted; gym call live-checked on 2026-12-30; live test matrix and multilingual decision remain
 
-Sidecar is a **consumer phone helper**. You call Sidecar and stay on the line. Sidecar phones the company on a second call, gets through the menus and the hold, and talks to the representative. Whenever the company needs something only you can answer, such as your date of birth or whether to take a retention offer, Sidecar asks you by voice and passes your answer on. You never speak to the company, and you still make every decision. When it is done, you hear the reference and get it by text.
+Sidecar is a **consumer phone helper**. You call Sidecar and stay on the line. Sidecar phones the company on a second call, gets through the menus and the hold, and talks to the representative. Whenever the company needs something only you can answer, such as your date of birth or whether to take a retention offer, Sidecar asks you by voice and passes your answer on. You never speak to the company, and you still make every decision. When it is done, you hear the reference. A UK number also gets a text receipt. For a US or Canadian number, Sidecar skips the text and says so. That skip is locally tested, and it has not been checked on a live US call.
 
 > We do **not** claim to be the first “AI that navigates IVR.” B2B products already do that. Sidecar’s wedge is a **live companion call**: the caller stays with Sidecar while Sidecar handles the company line.
 
@@ -38,7 +38,7 @@ The judged path uses mock companies we control, not a live company line. Demo me
 
 ### Prerequisites
 
-1. Python 3.10+  
+1. Python 3.11+ (tested on 3.15)  
 2. Free Gemini API key from [Google AI Studio](https://aistudio.google.com/app/apikey)  
 3. Twilio account + **three** voice numbers (two if you only use the gym) (hackathon promo credit; trial alone does **not** include Conversation Relay)  
 4. Accept the Twilio Voice **AI/ML Features Addendum** in Console  
@@ -105,6 +105,8 @@ Call the Sidecar number and say "Cancel my gym membership." When Sidecar asks fo
 
 Say "Refill my prescription." When Sidecar asks for the prescription number, say "4 8 2 9 1 3." When it asks about pickup, choose this afternoon or tomorrow morning.
 
+The gym and pharmacy numbers only answer Sidecar while it is calling them. Other callers are rejected.
+
 ### Check without a phone
 
 ```bash
@@ -118,6 +120,22 @@ Say "Refill my prescription." When Sidecar asks for the prescription number, say
 
 The emulator runs the real server and plays the caller, the gym's phone tree, and Sam over fake Conversation Relay sockets. It never calls Twilio. Add `--show-failures --timeline` to see what went wrong in a failed call.
 
+## Host on Fly.io
+
+`Dockerfile` and `fly.toml` run Sidecar on one always-on 256 MB machine in Virginia. Sidecar keeps call state in memory, so never run more than one machine.
+
+1. Create a Fly.io account, add a card for the Free plan, and install `flyctl`.
+2. `fly apps create YOUR_APP`
+3. Add the values from `.env` as secrets with `fly secrets import --app YOUR_APP --stage`. Leave out `PUBLIC_HOST`, which is filled in as `YOUR_APP.fly.dev`, and set a fixed `DASHBOARD_TOKEN`.
+4. `fly deploy --app YOUR_APP --ha=false`
+5. Check `https://YOUR_APP.fly.dev/health`, then point the three Twilio webhooks at `YOUR_APP.fly.dev`.
+
+The dashboard is at `https://YOUR_APP.fly.dev/dashboard#YOUR_DASHBOARD_TOKEN`. Call logs on the machine are lost on each deploy.
+
+`fly.toml` turns on the call limits: 10 minutes per call, 2 calls at once, and 10 calls in any 24 hours. The daily count comes from Twilio's call history, so recent test calls count toward it.
+
+This project is hosted at `https://sidecar-akode.fly.dev`. One 256 MB machine is running in Virginia. On 2026-12-30 a live gym cancellation on that server finished: a wrong birthday was corrected, the offer was declined, reference 9332 matched the gym record, and the UK text receipt was delivered. The pharmacy path and the rest of the live test matrix have not been checked on Fly.io yet.
+
 ---
 
 ## Repo map
@@ -127,12 +145,14 @@ The emulator runs the real server and plays the caller, the gym's phone tree, an
 | `app/` | FastAPI, Conversation Relay, Gemini, company-call brain, mock gym, text receipt, simulator |
 | `tests/` | Local unit tests |
 | `logs/test-calls/` | Local conversation logs written when a call ends |
+| `logs/emulator/` | Conversation logs from emulated calls |
 | `docs/DECISIONS.md` | Dated decisions |
 | `docs/ARCHITECTURE.md` | System design |
 | `docs/ROADMAP.md` | Phases and status |
 | `docs/HACKATHON.md` | Devpost checklist |
 | `PROBLEM-EVIDENCE.md` | Hold/IVR problem evidence |
 | `.env.example` | Required env vars (no secrets) |
+| `Dockerfile`, `fly.toml` | Hosting on Fly.io |
 | `CHANGELOG.md` | Version history |
 | `LICENSE` | MIT |
 
@@ -143,6 +163,7 @@ The emulator runs the real server and plays the caller, the gym's phone tree, an
 - MIT license (free).  
 - Prefer Twilio trial + hackathon **promo credit** (no paid top-ups without approval).  
 - Prefer free Gemini + free tunnel for development.  
+- Fly.io Free plan is approved for the hosted demo: one always-on 256 MB machine. Do not scale up or move off the Free plan without approval. Going over the Free plan usage bills the whole month.  
 - **No paid SaaS, hosting, or API spend without explicit approval.**
 
 ---
@@ -162,7 +183,7 @@ The emulator runs the real server and plays the caller, the gym's phone tree, an
 
 **Phase 4B is built**: Riverside Pharmacy, the shared brain, and the live split-screen dashboard. Live calls on 2026-12-30 booked a pharmacy refill and completed a gym cancellation after a wrong birthday, and both delivered the text receipt.
 
-**Then:** Phase 4C hardening. Phase 5 is the submission pack.
+**Phase 4C is in progress**: the known call issues are fixed, hosting is on Fly.io, and a gym cancellation on that server passed on 2026-12-30. The live test matrix and the multilingual decision remain. Phase 5 is the submission pack.
 
 ---
 

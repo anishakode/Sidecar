@@ -39,6 +39,12 @@ def receipt_text(*, company: str, outcome: str, reference: str, decisions: list[
     return f"{head}{choice}{tail}"[:SMS_LIMIT]
 
 
+def receipt_unreachable(settings: Settings, to: str) -> bool:
+    """True when the sender name cannot reach this caller, as with US and Canadian numbers."""
+    named_sender = not _E164.match(settings.sms_from or "")
+    return bool(settings.sms_receipts and named_sender and _E164.match(to or "") and to.startswith("+1"))
+
+
 def masked(number: str) -> str:
     return f"{number[:4]}...{number[-3:]}" if len(number) > 7 else "unknown"
 
@@ -49,6 +55,8 @@ def send_receipt(settings: Settings, to: str, body: str) -> tuple[bool, str]:
         return False, "text receipts are turned off"
     if not _E164.match(to or ""):
         return False, "no caller number to text"
+    if receipt_unreachable(settings, to):
+        return False, "text receipts are not available for this number"
     if not (settings.twilio_account_sid and settings.twilio_auth_token):
         return False, "Twilio is not configured"
     client = Client(settings.twilio_account_sid, settings.twilio_auth_token)

@@ -8,8 +8,8 @@ Last updated: 2026-12-30
 | 1 | App scaffold + Conversation Relay hello | **Done** (v0.1.0) | Approved 2026-12-17 |
 | 2 | Mock IVR + outbound tools | **Live-verified, including stop handling** | Approved 2026-12-25 |
 | 3 | Natural companion demo path | **Done** (committed `ce33978`) | 3A, 3B, 3C live-checked 2026-12-27 |
-| 4 | Sidecar 2.0: live two-call agent | **4A and 4B done and live-verified; 4C next** | Plan approved 2026-12-27 |
-| 5 | Submission pack (video, Devpost text, judge access, hosting) | Pending | After Phase 4 |
+| 4 | Sidecar 2.0: live two-call agent | **4A and 4B done and live-verified; 4C in progress** | Plan approved 2026-12-27 |
+| 5 | Submission pack (video, Devpost text, judge dial-in) | Pending | After Phase 4 |
 
 ---
 
@@ -127,11 +127,17 @@ Live notes: the 14:14 call on 28 December failed because `/twiml/task` crashed w
 ### 4C — Hardening
 
 - [ ] Live test matrix across both companies
-- [ ] Join a caller's opening request that speech-to-text splits in two, and read a year written as "19 90"
-- [ ] Smaller 4A issues: the silence goodbye is cut off, the silence prompt after a result is out of date, an interrupted result is not replayed, Sam accepts a wrong first name, and emulator logs are mixed with live ones
-- [ ] Decide judge texting for US phones (needs a registered US number or another route)
-- [ ] Decide hosting for the judging window (4–16 Feb 2027)
+- [x] Join a caller's opening request that speech-to-text splits in two, and read a year written as "19 90"
+- [x] Smaller 4A issues: the silence goodbye is cut off, the silence prompt after a result is out of date, an interrupted result is not replayed, Sam accepts a wrong first name, and emulator logs are mixed with live ones
+- [x] Pin dependency versions and update the hackathon checklist
+- [x] Decide judge texting for US phones: skip the text and explain why (D040)
+- [x] Decide hosting for the judging window (4–16 Feb 2027): Fly.io (D038)
+- [x] Decide judge access: the existing UK number (D039)
+- [x] Call limits and closed mock company lines (D041), locally tested
+- [x] Deploy to Fly.io and check a live call there (2026-12-30, gym cancellation, reference 9332)
 - [ ] Decide on multilingual support once hosting and judge access are settled (D035)
+
+Live notes: the 14:55 call on 30 December was the first hosted call, on `sidecar-akode.fly.dev`. Sidecar got through the shuffled gym menu, held, pressed 6 to keep its place, asked for the member details, corrected a wrong birthday from 15 March to 14 March, declined the offer, reported reference 9332, and the UK text receipt was delivered. After Sam answered, Sidecar still said it was on hold, then corrected itself. Pharmacy, stop, hang-up, silence, closed company lines, and the daily limit have not been checked on Fly.io.
 
 ---
 

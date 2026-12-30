@@ -5,6 +5,46 @@ Newest first. Do not delete old entries — mark superseded instead.
 
 ---
 
+## 2026-12-30 — Phase 4C: hosting and judge access
+
+### D038 — Host Sidecar on one Fly.io machine
+
+- **Decision:** Run Sidecar on a single always-on 256 MB Fly.io machine in Virginia (`Dockerfile`, `fly.toml`).
+- **Why:** Judges need Sidecar reachable from 4 to 16 February 2027. Fly.io's Free plan covers $5 of usage a month with a card, and one machine costs about $2.19. Call state lives in memory, so one machine is required.
+- **Alternatives considered:** Google Cloud Run (cold starts and a 5-minute default connection limit), Render's free tier (about a minute to wake), the entrant's PC with ngrok.
+- **Open risk:** Going over $5 bills the whole month. Call logs on the machine are lost on each deploy.
+- **Status:** Accepted by the entrant on 2026-12-30. Deployed the same day to `sidecar-akode.fly.dev`. The 14:55 hosted gym call passed. The rest of the live test matrix is still open.
+
+### D039 — Judges call the existing UK number
+
+- **Decision:** Give judges the existing UK Sidecar number only.
+- **Why:** The entrant chose not to add another number or access route.
+- **Alternatives considered:** A US local number (£0.87 a month), a browser call page, an outbound callback (a fraud risk).
+- **Status:** Accepted by the entrant on 2026-12-30.
+
+### D040 — Skip text receipts for US and Canadian numbers
+
+- **Decision:** When the sender is a name and the caller has a `+1` number, Sidecar does not try to text. It tells the caller that text receipts aren't available for that number in this demo, and the dashboard still shows the receipt.
+- **Why:** Twilio does not deliver sender names or international numbers to the US. US senders need A2P 10DLC registration or toll-free verification, which need a US or Canadian individual or a registered business.
+- **Alternatives considered:** Registering a US sender.
+- **Status:** Accepted by the entrant on 2026-12-30. Supersedes the open risk on US texting.
+
+### D041 — Limit spending on the hosted server
+
+- **Decision:** `app/limits.py` caps each caller's call length, the calls running at once, and the calls in any 24 hours. `fly.toml` sets 10 minutes, 2 calls at once, and 10 calls in any 24 hours. The daily count comes from Twilio's call history, and callers are turned away if that history can't be read. The mock gym and pharmacy only answer Sidecar's number while Sidecar is calling them.
+- **Why:** A public demo can drain the Twilio balance, and a zero balance suspends the account.
+- **Alternatives considered:** No limits, or counting calls only in memory (a restart would reset the count).
+- **Status:** Accepted by the entrant on 2026-12-30.
+
+## 2026-12-30 — Phase 4C hardening
+
+### D037 — Pin the tested dependency versions
+
+- **Decision:** `requirements.txt` pins the exact versions used in testing, which need Python 3.11 or later.
+- **Why:** A hosted copy for judges should run the same code that passed the tests.
+- **Alternatives considered:** Keeping minimum versions (a later install could pull in breaking changes).
+- **Status:** Accepted.
+
 ## 2026-12-30 — Crossed speech on the company line
 
 ### D036 — An offer replaces an outdated question to the caller

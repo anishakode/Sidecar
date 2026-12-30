@@ -47,6 +47,13 @@ class Settings:
     sms_from: str = "Sidecar"
     mock_pharmacy_number: str = ""
     dashboard_token: str = ""
+    caller_time_limit: int = 0
+    max_active_calls: int = 0
+    max_daily_calls: int = 0
+
+    @property
+    def call_limits_on(self) -> bool:
+        return bool(self.caller_time_limit or self.max_active_calls or self.max_daily_calls)
 
     def company_number(self, goal_id: str) -> str:
         return self.mock_pharmacy_number if goal_id == "pharmacy" else self.mock_ivr_number
@@ -106,7 +113,7 @@ class Settings:
 def load_settings() -> Settings:
     return Settings(
         google_api_key=os.getenv("GOOGLE_API_KEY", "").strip(),
-        public_host=_clean_host(os.getenv("PUBLIC_HOST") or os.getenv("NGROK_URL")),
+        public_host=_clean_host(os.getenv("PUBLIC_HOST") or os.getenv("NGROK_URL") or _fly_host()),
         port=int(os.getenv("PORT", "8080")),
         gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
         or "gemini-3.5-flash-lite",
@@ -133,7 +140,26 @@ def load_settings() -> Settings:
         sms_from=os.getenv("SMS_FROM", "Sidecar").strip() or "Sidecar",
         mock_pharmacy_number=_clean_number(os.getenv("MOCK_PHARMACY_NUMBER")),
         dashboard_token=os.getenv("DASHBOARD_TOKEN", "").strip(),
+        caller_time_limit=_env_limit("CALLER_TIME_LIMIT_SECONDS"),
+        max_active_calls=_env_limit("MAX_ACTIVE_CALLS"),
+        max_daily_calls=_env_limit("MAX_DAILY_CALLS"),
     )
+
+
+def _fly_host() -> str:
+    name = os.getenv("FLY_APP_NAME", "").strip()
+    return f"{name}.fly.dev" if name else ""
+
+
+def _env_limit(name: str) -> int:
+    """A positive whole number, or 0 when the limit is off."""
+    raw = (os.getenv(name) or "").strip()
+    if not raw:
+        return 0
+    value = int(raw)
+    if value < 0:
+        raise ValueError(f"{name} cannot be negative")
+    return value
 
 
 def _env_flag(name: str, default: bool) -> bool:

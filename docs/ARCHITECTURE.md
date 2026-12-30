@@ -1,6 +1,6 @@
 # Architecture
 
-Status: **Phase 4A live-verified on 2026-12-29 and 2026-12-30. Phase 4B pharmacy and live dashboard live-tested on 2026-12-30.** Phase 3 (signatures, silence handling, reconnect) is unchanged underneath.  
+Status: **Phase 4A live-verified on 2026-12-29 and 2026-12-30. Phase 4B pharmacy and live dashboard live-tested on 2026-12-30. Phase 4C hosted on Fly.io; gym call live-checked on 2026-12-30.** Phase 3 (signatures, silence handling, reconnect) is unchanged underneath.  
 If implementation diverges, update this file in the same change set.
 
 ---
@@ -88,7 +88,7 @@ Demo prescription number: **482913**.
 
 ## Text receipt (`app/sms.py`)
 
-After the result, Sidecar texts the caller's number (from the Conversation Relay setup message) with the outcome, reference, and the caller's offer decision or pickup time. Sender: `SMS_FROM`, default alphanumeric `Sidecar`, because the Twilio numbers are voice-only. Alphanumeric senders do not reach US or Canadian numbers. The receipt fits in one message. Sidecar waits up to 6 seconds for delivery and says the text was sent only once it is delivered; otherwise it says the text is on its way.
+After the result, Sidecar texts the caller's number (from the Conversation Relay setup message) with the outcome, reference, and the caller's offer decision or pickup time. Sender: `SMS_FROM`, default alphanumeric `Sidecar`, because the Twilio numbers are voice-only. Alphanumeric senders do not reach US or Canadian numbers, so Sidecar skips `+1` callers and explains why. The receipt fits in one message. Sidecar waits up to 6 seconds for delivery and says the text was sent only once it is delivered; otherwise it says the text is on its way.
 
 ---
 
@@ -134,6 +134,7 @@ python -m app.line_emulator --noise --runs 2 --parallel 30
 | `CallHub` | Bridge: updates to the caller, answers to the company line |
 | `/dashboard`, `/dashboard/state` | Private, view-only live dashboard |
 | Call log | Every turn, decision, guardrail change, and the reference check, written on hang-up |
+| Fly.io | One always-on 256 MB machine. The three Twilio webhooks point at `sidecar-akode.fly.dev`. Call state and hosted call logs live on that machine |
 
 **Locked:** Python + FastAPI + Gemini free tier + Conversation Relay.
 
@@ -144,6 +145,8 @@ python -m app.line_emulator --noise --runs 2 --parallel 30
 - 15 Gemini requests per minute per model on the free tier. The brain and the caller use different models.
 - Company call: 25 seconds to connect, 300 seconds overall, and a Twilio `time_limit` of 360 seconds. If the call ends before Sidecar joins it, the caller is told at once.
 - Reconnect state lives in this one server process. A restart loses live calls.
+- Hosted call logs are written on the Fly.io machine and are lost on each deploy. Copy them off before deploying.
+- Optional caller limits (`app/limits.py`), on for the hosted server: a timer ends the call with a goodbye, with a Twilio `time_limit` 30 seconds later as a backstop; a cap on calls at once; and a cap on calls in 24 hours counted from Twilio's history.
 
 ---
 
@@ -160,6 +163,7 @@ python -m app.line_emulator --noise --runs 2 --parallel 30
 - Secrets only in `.env` (never committed). `keys.txt` and `logs/` are gitignored.
 - Webhooks and every Conversation Relay socket require a valid Twilio signature. Health and `/` stay unsigned.
 - The outbound call only dials the configured gym or pharmacy number and has a Twilio time limit.
+- `/ivr` and `/pharmacy` reject any caller other than Sidecar's number, and reject calls when Sidecar is not calling that company.
 - Logs mask caller numbers for text receipts.
 - Dashboard data needs a private token sent in a request header. The page inserts call text as plain text and sends a strict content security policy.
 

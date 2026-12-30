@@ -63,6 +63,10 @@ class CallHub:
             return None
         return self._by_user.get(user_call_sid)
 
+    def expecting(self, goal_id: str) -> bool:
+        """Whether Sidecar is in the middle of calling this company."""
+        return any(session.active and session.agent.goal.id == goal_id for session in self._by_user.values())
+
     def get_by_outbound(self, outbound_sid: str | None) -> TaskSession | None:
         if not outbound_sid:
             return None

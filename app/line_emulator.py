@@ -235,6 +235,7 @@ class Scenario:
     company: str = "gym"
     slot: str = ""
     relay_trouble: str = ""
+    us_caller: bool = False
 
 
 def _pharmacy(name: str, **changes: Any) -> Scenario:
@@ -251,6 +252,7 @@ def _pharmacy(name: str, **changes: Any) -> Scenario:
 
 SCENARIOS: tuple[Scenario, ...] = (
     Scenario("decline"),
+    Scenario("US caller", us_caller=True),
     Scenario("accept", decisions=("Yes, I'll take the offer.",), expect="kept_with_offer"),
     Scenario("never mind cancel", decisions=("Never mind, just cancel it.",)),
     Scenario("don't cancel", decisions=("Don't cancel it.",), expect="kept_with_offer"),
@@ -518,7 +520,7 @@ class CompanyCall:
             await self.task_ws.send(json.dumps(self._task_setup("initial")))
             self.readers.append(asyncio.create_task(self._read_task()))
             entry = "/pharmacy" if self.record.dialed == self.em.pharmacy_number else "/ivr"
-            document = await self.em.post(entry, {"CallSid": self.gym_sid, "From": "+441353885285"})
+            document = await self.em.post(entry, {"CallSid": self.gym_sid, "From": os.environ["TWILIO_FROM_NUMBER"]})
             self.ivr_task = asyncio.create_task(self._run_document(document))
             await self.ivr_task
         except asyncio.CancelledError:
@@ -1041,12 +1043,18 @@ def _check(record: CallRecord, server: Any) -> None:
                 fail(f"result line does not give the pickup time: {results[0]!r}")
             if record.receipts and scenario.slot not in record.receipts[0][1]:
                 fail("text receipt does not give the pickup time")
-        if len(record.receipts) != 1:
-            fail(f"{len(record.receipts)} text receipts, wanted exactly 1")
-        elif real and real not in record.receipts[0][1]:
-            fail("text receipt does not contain the reference")
-        if not any(line.startswith("I have also sent you a text") for line in record.caller_heard):
-            fail("caller was not told about the text receipt")
+        if scenario.us_caller:
+            if record.receipts:
+                fail("a text receipt was sent to a US number")
+            if server.TASK_SMS_UNAVAILABLE not in record.caller_heard:
+                fail("US caller was not told why there is no text receipt")
+        else:
+            if len(record.receipts) != 1:
+                fail(f"{len(record.receipts)} text receipts, wanted exactly 1")
+            elif real and real not in record.receipts[0][1]:
+                fail("text receipt does not contain the reference")
+            if not any(line.startswith("I have also sent you a text") for line in record.caller_heard):
+                fail("caller was not told about the text receipt")
         if record.hangups:
             fail("Sidecar hung up a company call that finished normally")
     else:
@@ -1165,7 +1173,8 @@ async def _check_security_is_on(em: Emulator, server: Any) -> list[str]:
 
 async def _run_call(em: Emulator, server: Any, scenario: Scenario, seed: int, deadline: float) -> CallRecord:
     user_sid = em.sid("user")
-    record = CallRecord(scenario=scenario, seed=seed, user_sid=user_sid, caller_number=f"+44770090{len(em.records_by_user):04d}")
+    prefix = "+1202555" if scenario.us_caller else "+44770090"
+    record = CallRecord(scenario=scenario, seed=seed, user_sid=user_sid, caller_number=f"{prefix}{len(em.records_by_user):04d}")
     em.records_by_user[user_sid] = record
     caller = Caller(em, record)
     try:
@@ -1202,7 +1211,11 @@ async def run_suite(args: argparse.Namespace) -> int:
     os.environ["AGENT_USE_GEMINI"] = "true" if args.llm else "false"
     os.environ["TWILIO_ACCOUNT_SID"] = "ACemulator"
     os.environ["TWILIO_AUTH_TOKEN"] = "emulator-auth-token"
-    os.environ.setdefault("TWILIO_FROM_NUMBER", "+441353885285")
+    os.environ["TWILIO_FROM_NUMBER"] = "+441353885285"
+    os.environ["SMS_FROM"] = "Sidecar"
+    os.environ["SMS_RECEIPTS"] = "true"
+    for limit_name in ("CALLER_TIME_LIMIT_SECONDS", "MAX_ACTIVE_CALLS", "MAX_DAILY_CALLS"):
+        os.environ[limit_name] = "0"
     os.environ.setdefault("MOCK_IVR_NUMBER", "+441388435861")
     os.environ["MOCK_PHARMACY_NUMBER"] = "+441637801835"
 
@@ -1230,6 +1243,9 @@ async def run_suite(args: argparse.Namespace) -> int:
     )
     calls_module.Client = NoTwilio
     sms_module.Client = NoTwilio
+    from app.call_log import ROOT, CallLogBook
+
+    server.call_logs = CallLogBook(ROOT / "logs" / "emulator")
     server.place_gym_call = em.place_call
     server.hangup_call = em.hang_up
     server.send_receipt = em.send_receipt

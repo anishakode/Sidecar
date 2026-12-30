@@ -74,6 +74,7 @@ class GymRep:
     crm: MockCRM
     state: str = "greet"
     surname: str | None = None
+    first: str = ""
     dob: date | None = None
     member: Member | None = None
     attempts: int = 0
@@ -145,6 +146,9 @@ class GymRep:
         surname = self.crm.find_surname(heard)
         if surname:
             self.surname = surname
+            first = self.crm.first_name_given(heard, surname)
+            if first:
+                self.first = first
         dob = parse_date(heard)
         if dob:
             self.dob = dob
@@ -173,6 +177,7 @@ class GymRep:
     def _mismatch(self) -> RepReply:
         self.attempts += 1
         self.surname = None
+        self.first = ""
         self.dob = None
         self.unmatched_name = False
         if self.attempts >= 3:
@@ -188,7 +193,7 @@ class GymRep:
 
     def _check_member(self, prefix: str) -> RepReply:
         member = self.crm.match(self.surname or "", self.dob) if self.dob else None
-        if member is None:
+        if member is None or not self.crm.first_name_matches(member.surname, self.first):
             reply = self._mismatch()
             if prefix and not reply.end:
                 return self._reply(prefix + reply.say)

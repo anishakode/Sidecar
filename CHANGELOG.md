@@ -6,6 +6,47 @@ Versioning: [Semantic Versioning](https://semver.org/) (MAJOR.MINOR.PATCH).
 
 ## [Unreleased]
 
+### Phase 4C — hosted on Fly.io (gym call live-checked 2026-12-30)
+
+#### Changed
+
+- Sidecar is deployed to one always-on 256 MB Fly.io machine at `sidecar-akode.fly.dev`.
+- The three Twilio numbers point at that host.
+- A live gym cancellation on the hosted server finished on 2026-12-30 at 14:55 UTC: wrong birthday first, then corrected, offer declined, reference 9332 matched, UK text receipt delivered.
+- After Sam answered, Sidecar still said it was on hold, then corrected itself. That stale hold line is not fixed yet.
+- The pharmacy path, stop and hang-up, silence, closed company lines, and the daily-limit message have not been live-checked on Fly.io yet.
+
+### Phase 4C — hosting preparation (locally tested 2026-12-30)
+
+#### Added
+
+- `Dockerfile`, `.dockerignore`, and `fly.toml` for one always-on Fly.io machine.
+- Optional call limits (`app/limits.py`): call length, calls at once, and calls in 24 hours.
+- An emulator scenario for a US caller.
+
+#### Changed
+
+- US and Canadian callers are told that text receipts aren't available for their number in this demo.
+- The mock gym and pharmacy only answer Sidecar while it is calling them.
+- `PUBLIC_HOST` defaults to the Fly.io address when running there.
+
+### Phase 4C — call fixes and project tidy-up (locally tested 2026-12-30)
+
+#### Fixed
+
+- The silence goodbye is spoken in full before Sidecar hangs up.
+- The silence prompt after a task fits what happened, and the caller can ask for the reference again.
+- An interrupted result is replayed once if the caller did not hear the whole reference.
+- Sam rejects a wrong first name.
+- An opening request split in two by speech-to-text is joined.
+- Years written as "19 90" are read as 1990.
+
+#### Changed
+
+- Emulated call logs go to `logs/emulator/`.
+- Dependencies are pinned to the tested versions. Python 3.11 or later is required.
+- The hackathon checklist is up to date.
+
 ### Phase 4B — live dashboard (live-tested 2026-12-30)
 
 #### Added

@@ -1,10 +1,11 @@
-"""Sidecar Phase 4B: the caller stays with Sidecar while it works a company call."""
+"""Sidecar Phase 4C: the caller stays with Sidecar while it works a company call."""
 
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
+import re
 import time
 import xml.sax.saxutils as xml_escape
 from typing import Any
@@ -32,6 +33,7 @@ from app.intent import (
     wants_keep_task,
     wants_recheck,
     wants_repeat,
+    wants_result_again,
     wants_retry,
     wants_status,
     wants_stop_task,
@@ -46,11 +48,14 @@ from app.ivr import (
     queue_twiml,
     welcome_twiml,
 )
+from app.limits import CallLimits
 from app.llm import GeminiSessions
 from app.pharmacy import DEMO_RX, PHARMACIST_GREETING, PHARMACIST_HINTS, Pharmacist, PharmacyBook
 from app.prompts import (
     CALLER_GOODBYE,
     CALLER_HINTS,
+    SILENCE_AFTER_RESULT,
+    SILENCE_AFTER_TASK,
     SILENCE_GOODBYE,
     SILENCE_PROMPT,
     TASK_ALREADY_DONE_PREFIX,
@@ -76,6 +81,8 @@ from app.prompts import (
     TASK_SMS_ON_ITS_WAY,
     TASK_SMS_RECEIPT,
     TASK_SMS_SENT,
+    TASK_SMS_UNAVAILABLE,
+    TASK_SMS_UNAVAILABLE_NO_REFERENCE,
     TASK_START_SPOKEN,
     TASK_STILL_RUNNING,
     TASK_STOPPED,
@@ -88,7 +95,7 @@ from app.security import (
     signatures_enabled,
     websocket_allowed,
 )
-from app.sms import receipt_text, send_receipt
+from app.sms import receipt_text, receipt_unreachable, send_receipt
 from app.speech import claims_live_person, claims_live_task_stopped
 from app.twiml import caller_relay_twiml, rep_relay_connect, task_relay_twiml
 
@@ -106,6 +113,7 @@ hub = CallHub()
 layouts = LayoutBook(shuffle=settings.shuffle_menus)
 pharmacy_layouts = PharmacyBook(shuffle=settings.shuffle_menus)
 dashboard = Dashboard(settings.dashboard_token)
+limits = CallLimits()
 
 TASK_CONNECT_TIMEOUT_SECONDS = 25
 TASK_TOTAL_TIMEOUT_SECONDS = 300
@@ -128,6 +136,8 @@ CALLER_REPLY_SECONDS = 12
 GOODBYE_MARGIN_SECONDS = 1.5
 GOODBYE_MAX_EXTRA_SECONDS = 3
 GOODBYE_TAIL_SECONDS = 0.3
+RESULT_REPLAY_MARGIN_SECONDS = 4
+REQUEST_JOIN_SECONDS = 10
 REP_PATIENCE_SECONDS = 30
 RECONNECT_GRACE_SECONDS = 12
 RECONNECTABLE_CLOSE_CODES = {1001, 1006, 1011, 1012, 1013}
@@ -262,6 +272,7 @@ def _already_done_line(session: TaskSession) -> str:
 
 
 async def _finish_caller_session(call_sid: str | None, llm: GeminiSessions) -> None:
+    limits.release(call_sid)
     session = hub.get(call_sid)
     log = call_logs.get(call_sid)
     left_mid_task = bool(session and session.active)
@@ -338,6 +349,16 @@ async def _send_receipt(session: TaskSession) -> None:
         detail=agent.result_detail,
     )
     board = call_logs.get(session.user_call_sid)
+    if receipt_unreachable(settings, session.caller_number):
+        reason = "not available for this number in the demo"
+        if board is not None:
+            board.receipt = {"status": "skipped", "body": body, "reason": reason}
+            board.action(f"Text receipt not sent: {reason}.")
+        hub.tell(
+            session,
+            TASK_SMS_UNAVAILABLE if agent.result_reference else TASK_SMS_UNAVAILABLE_NO_REFERENCE,
+        )
+        return
     sending = {"status": "sending", "body": body, "reason": ""}
     if board is not None:
         board.receipt = sending
@@ -367,7 +388,7 @@ async def health() -> dict[str, Any]:
     return {
         "ok": True,
         "service": "sidecar",
-        "phase": "4B",
+        "phase": "4C",
         "public_host_configured": bool(settings.public_host),
         "gemini_configured": bool(settings.google_api_key),
         "task_calling_configured": settings.task_calling_configured,
@@ -377,6 +398,7 @@ async def health() -> dict[str, Any]:
         "agent_model": settings.agent_model if settings.agent_use_gemini else "rules only",
         "shuffle_menus": settings.shuffle_menus,
         "sms_receipts": settings.sms_receipts,
+        "call_limits": settings.call_limits_on,
     }
 
 
@@ -397,6 +419,11 @@ async def twiml_endpoint(request: Request) -> Response:
             "Sidecar is not configured yet. Please check the environment settings and try again.",
             status_code=503,
         )
+
+    if settings.call_limits_on:
+        refusal = await limits.admit(settings, await _form_value(request, "CallSid"))
+        if refusal:
+            return _say_hangup(refusal)
 
     return _twiml(
         caller_relay_twiml(
@@ -456,12 +483,26 @@ async def _form_value(request: Request, name: str) -> str:
     return value.strip()
 
 
+async def _company_line_closed(request: Request, goal_id: str) -> Response | None:
+    """The mock companies only answer Sidecar while it is calling them."""
+    if not (signatures_enabled(settings) and settings.twilio_from_number):
+        return None
+    caller = await _form_value(request, "From")
+    if caller == settings.twilio_from_number and hub.expecting(goal_id):
+        return None
+    logger.warning("turned away an outside call to the mock %s line", goal_id)
+    return _twiml('<?xml version="1.0" encoding="UTF-8"?><Response><Reject/></Response>')
+
+
 @app.api_route("/ivr", methods=["GET", "POST"])
 async def ivr_welcome(request: Request) -> Response:
     """Northline Gym welcome and main menu. The gym number webhooks here."""
     rejected = await _reject_unsigned(request)
     if rejected is not None:
         return rejected
+    closed = await _company_line_closed(request, "gym")
+    if closed is not None:
+        return closed
     call_sid = await _form_value(request, "CallSid")
     layout = layouts.get(call_sid)
     logger.info("gym line answered call_sid=%s queue_key=%s", call_sid, layout.queue_key)
@@ -519,6 +560,9 @@ async def pharmacy_welcome(request: Request) -> Response:
     rejected = await _reject_unsigned(request)
     if rejected is not None:
         return rejected
+    closed = await _company_line_closed(request, "pharmacy")
+    if closed is not None:
+        return closed
     call_sid = await _form_value(request, "CallSid")
     logger.info("pharmacy line answered call_sid=%s", call_sid)
     return _twiml(pharmacy_welcome_twiml(pharmacy_layouts.get(call_sid), _ivr_base()))
@@ -625,6 +669,11 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
     last_spoken = ""
     last_spoken_kind = ""
     result_replayed = False
+    playing_result = ""
+    result_until = 0.0
+    chat_prompt = ""
+    chat_prompt_at = 0.0
+    chat_unanswered = False
     close_code: int | None = None
     silence_task: asyncio.Task[None] | None = None
     fallback_task: asyncio.Task[None] | None = None
@@ -756,15 +805,24 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         llm.remember_spoken(call_sid, text)
 
     async def replay_unheard_result(heard: str) -> None:
-        nonlocal result_replayed
-        if result_replayed or last_spoken_kind != "result":
+        nonlocal result_replayed, playing_result
+        if result_replayed or not playing_result or time.monotonic() > result_until:
             return
-        heard_text = (heard or "").strip().lower()
-        if heard_text and "reference" in heard_text:
+        result, playing_result = playing_result, ""
+        heard_text = (heard or "").strip()
+        if heard_text and not result.lower().startswith(heard_text.lower()[:12]):
+            return
+        session = hub.get(call_sid)
+        reference = session.agent.result_reference if session is not None else ""
+        if reference:
+            heard_digits = re.sub(r"\D", "", heard_text)
+            if heard_digits.endswith(reference):
+                return
+        elif len(heard_text) >= len(result) - 12:
             return
         result_replayed = True
         logger.info("replaying unheard result call_sid=%s", call_sid)
-        await speak_canned(last_spoken, interruptible=False, kind="result")
+        await speak_canned(result, interruptible=False, kind="result")
 
     async def start_reply(prompt: str) -> asyncio.Task[tuple[int, str]]:
         nonlocal generation
@@ -808,9 +866,9 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             log.mark_gym_call(goal.short)
         asyncio.create_task(_watch_task_timeouts(call_sid, outbound_sid, session.attempt))
 
-    async def wait_for_goodbye(queued_behind: bool) -> bool:
+    async def wait_for_goodbye(queued_behind: bool, goodbye: str = CALLER_GOODBYE) -> bool:
         """Wait until the goodbye has been spoken. False if the caller already left."""
-        estimate = _speech_seconds(CALLER_GOODBYE) + GOODBYE_MARGIN_SECONDS
+        estimate = _speech_seconds(goodbye) + GOODBYE_MARGIN_SECONDS
         if not saw_speaker_events or queued_behind:
             await asyncio.sleep(estimate + (GOODBYE_MAX_EXTRA_SECONDS if queued_behind else 0))
             return not reader_task.done()
@@ -838,13 +896,27 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
 
     async def handle_prompt(prompt: str) -> None:
         nonlocal inflight, awaiting_cancel_confirm, offered_goal, silence_prompts, answer_flush, ending_call, answering_for
+        nonlocal playing_result, chat_prompt, chat_prompt_at
         if not call_sid:
             return
+        playing_result = ""
         silence_prompts = 0
         cancel_silence()
         task = hub.get(call_sid)
         log = call_logs.get(call_sid)
         requested = requested_task(prompt)
+        earlier, chat_prompt = chat_prompt, ""
+        if (
+            earlier
+            and not requested
+            and not (task and task.active)
+            and time.monotonic() - chat_prompt_at < REQUEST_JOIN_SECONDS
+            and (chat_unanswered or not earlier.endswith((".", "?", "!")))
+        ):
+            joined = f"{earlier.rstrip(' .,')} {prompt}"
+            requested = requested_task(joined)
+            if requested:
+                logger.info("joined a split request call_sid=%s text=%r", call_sid, joined)
         start_cancel = bool(requested) or (awaiting_cancel_confirm and wants_yes(prompt))
         current = task.agent.goal if task else GYM_CANCEL
         goal = GOALS[requested] if requested else offered_goal if start_cancel else current
@@ -931,6 +1003,9 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         if task and wants_status(prompt):
             await speak_canned(task.spoken)
             return
+        if task and task.stage == "done" and not start_cancel and wants_result_again(prompt):
+            await speak_canned(task.spoken)
+            return
         if task and task.active and wants_keep_task(prompt):
             keep_spoken = TASK_KEEP_HOLDING if task.stage == "holding" else TASK_KEEP_GOING
             await speak_canned(keep_spoken)
@@ -975,6 +1050,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 offered_goal = GOALS[mentioned]
                 await speak_canned(offered_goal.ask)
                 return
+        chat_prompt, chat_prompt_at = prompt, time.monotonic()
         inflight = await start_reply(prompt)
 
     def apply_handled(handled: _Handled) -> None:
@@ -990,6 +1066,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 pending_caller_cleanup,
                 call_sid,
             )
+            limits.connected(call_sid)
             if handled.caller_number:
                 caller_number = handled.caller_number
             if not saw_speaker_events:
@@ -1027,11 +1104,19 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         if silence_prompts == 0:
             silence_prompts = 1
             logger.info("silence re-prompt call_sid=%s", call_sid)
-            await speak_canned(SILENCE_PROMPT)
+            task = hub.get(call_sid)
+            prompt = SILENCE_PROMPT
+            if task is not None and task.stage == "done":
+                prompt = SILENCE_AFTER_RESULT
+            elif task is not None:
+                prompt = SILENCE_AFTER_TASK
+            await speak_canned(prompt)
             return False
         logger.info("silence hangup call_sid=%s", call_sid)
-        await speak_canned(SILENCE_GOODBYE)
         ending_call = True
+        await speak_canned(SILENCE_GOODBYE, interruptible=False)
+        if not await wait_for_goodbye(False, SILENCE_GOODBYE):
+            return True
         try:
             await websocket.send_text(json.dumps({"type": "end"}))
         except Exception:
@@ -1039,7 +1124,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         return True
 
     async def speak_update(update: Update) -> None:
-        nonlocal answer_flush
+        nonlocal answer_flush, playing_result, result_until, result_replayed
         session = hub.get(call_sid)
         if update.kind == "question" and session is not None and session.agent.replaced_questions > session.spoken_replacements:
             if answer_flush is not None:
@@ -1056,6 +1141,10 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 session.result_announced = True
         interruptible = False if update.kind == "result" else None
         await speak_canned(update.text, interruptible=interruptible, kind=update.kind)
+        if update.kind == "result":
+            playing_result = last_spoken
+            result_until = time.monotonic() + _speech_seconds(last_spoken) + RESULT_REPLAY_MARGIN_SECONDS
+            result_replayed = False
         if update.kind == "question":
             log = call_logs.get(call_sid)
             if log is not None:
@@ -1220,6 +1309,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                     or bool(pending_prompt)
                     or interrupted_before_reply
                 )
+                chat_unanswered = stale
                 if stale:
                     llm.mark_unspoken(call_sid)
                     logger.info(
@@ -2001,7 +2091,7 @@ async def dashboard_state(request: Request) -> Response:
 @app.get("/")
 async def root() -> PlainTextResponse:
     return PlainTextResponse(
-        "Sidecar Phase 4B is running. POST /twiml for the caller. "
+        "Sidecar Phase 4C is running. POST /twiml for the caller. "
         "POST /ivr for the mock gym. POST /pharmacy for the mock pharmacy. GET /health for status.\n"
     )
 

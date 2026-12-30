@@ -243,7 +243,7 @@ def reference_codes(text: str, *, min_len: int = 4, max_len: int = 8) -> list[st
 
 _DAY = r"(\d{1,2})(?:st|nd|rd|th)?"
 _MONTH = r"(" + "|".join(sorted(MONTHS, key=len, reverse=True)) + r")\.?"
-_YEAR = r"(?:(?:in|of|year|the year)\s+)?(\d{4})"
+_YEAR = r"(?:(?:in|of|year|the year)\s+)?(\d{4}|(?:19|20)[\s.\-]\d{2}(?!\d))"
 _DATE_PATTERNS = (
     ("dmy", re.compile(_DAY + r"\s*,?\s*(?:of\s+)?" + _MONTH + r"\s*,?\s*" + _YEAR, re.I)),
     ("mdy", re.compile(_MONTH + r"\s+(?:the\s+)?" + _DAY + r"\s*,?\s*" + _YEAR, re.I)),
@@ -263,10 +263,11 @@ def parse_date(text: str) -> date | None:
         if not match:
             continue
         try:
+            year = int(re.sub(r"\D", "", match.group(3)))
             if kind == "dmy":
-                return date(int(match.group(3)), MONTHS[match.group(2).lower()], int(match.group(1)))
+                return date(year, MONTHS[match.group(2).lower()], int(match.group(1)))
             if kind == "mdy":
-                return date(int(match.group(3)), MONTHS[match.group(1).lower()], int(match.group(2)))
+                return date(year, MONTHS[match.group(1).lower()], int(match.group(2)))
             return _numeric_date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
         except (ValueError, KeyError):
             continue
@@ -291,7 +292,16 @@ def speakable_dates(text: str) -> str:
         except ValueError:
             return match.group(0)
 
-    return _DATE_PATTERNS[2][1].sub(replace, text or "")
+    def join_year(match: re.Match[str]) -> str:
+        year = match.group(3)
+        if year.isdigit():
+            return match.group(0)
+        return match.group(0)[: -len(year)] + re.sub(r"\D", "", year)
+
+    value = _DATE_PATTERNS[2][1].sub(replace, text or "")
+    for _kind, pattern in _DATE_PATTERNS[:2]:
+        value = pattern.sub(join_year, value)
+    return value
 
 
 def spoken_date(value: date) -> str:

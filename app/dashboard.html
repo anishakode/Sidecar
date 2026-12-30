@@ -154,7 +154,7 @@
       else out.push(block("Latest", t.status)[0]);
       const r = c.receipt || {};
       if (r.status) {
-        const names = { sending: "Sending…", delivered: "Delivered", sent: "Sent", failed: "Not sent: " + r.reason };
+        const names = { sending: "Sending…", delivered: "Delivered", sent: "Sent", failed: "Not sent: " + r.reason, skipped: "Not sent: " + r.reason };
         const [w, b] = block("Text receipt", names[r.status] || r.status, r.status === "failed" ? "bad" : r.status === "delivered" ? "done" : "");
         if (r.status !== "failed") b.append(el("div", "sms", r.body));
         out.push(w);

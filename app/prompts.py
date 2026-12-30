@@ -70,6 +70,10 @@ SILENCE_PROMPT = (
     "Are you still there? You can ask me to cancel the demo gym membership or refill a prescription."
 )
 
+SILENCE_AFTER_RESULT = "Are you still there? I can repeat the reference, or you can say goodbye."
+
+SILENCE_AFTER_TASK = "Are you still there? You can ask me to try again, or say goodbye."
+
 SILENCE_GOODBYE = (
     "I did not hear anything else, so I will hang up now. Goodbye."
 )
@@ -166,6 +170,20 @@ TASK_SMS_RECEIPT = "I have also sent you a text receipt."
 TASK_SMS_FAILED = "I could not send the text receipt, so please keep the reference I just read out."
 
 TASK_SMS_FAILED_NO_REFERENCE = "I could not send the text receipt either."
+
+TASK_SMS_UNAVAILABLE = (
+    "Text receipts aren't available for this number in this demo, so please keep the reference I just read out."
+)
+
+TASK_SMS_UNAVAILABLE_NO_REFERENCE = "Text receipts aren't available for this number in this demo."
+
+CALLS_BUSY = "Sidecar is on another call right now. Please try again in a few minutes."
+
+CALLS_DAILY_LIMIT = "Sidecar has reached its call limit for today. Please try again tomorrow."
+
+CALLS_UNAVAILABLE = "Sidecar can't take calls right now. Please try again in a minute."
+
+CALL_TIME_UP = "We've reached the time limit for this demo call. Thanks for trying Sidecar. Goodbye."
 
 CALLER_HINTS = (
     "Sidecar,cancel my gym membership,cancel the gym,cancel my membership,"

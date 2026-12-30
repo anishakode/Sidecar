@@ -244,6 +244,17 @@ def wants_repeat(text: str) -> bool:
     return bool(_REPEAT.search(text or ""))
 
 
+_RESULT_AGAIN = re.compile(
+    r"\b(?:repeat|say|tell me|give me|what(?:['’]?s| is| was))\b[^.?!]*\b(?:reference|confirmation|result)\b"
+    r"|\b(?:reference|confirmation)(?: number)?\b[^.?!]*\bagain\b",
+    re.IGNORECASE,
+)
+
+
+def wants_result_again(text: str) -> bool:
+    return wants_repeat(text) or bool(_RESULT_AGAIN.search(text or ""))
+
+
 def wants_gym_help(text: str) -> bool:
     value = text or ""
     if (
