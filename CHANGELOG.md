@@ -6,6 +6,64 @@ Versioning: [Semantic Versioning](https://semver.org/) (MAJOR.MINOR.PATCH).
 
 ## [Unreleased]
 
+### Phase 4A — live two-call agent (live-verified 2026-12-29 and 2026-12-30)
+
+#### Added
+
+- Company-call brain (`app/agent.py`): Gemini JSON decisions to press, speak, ask the caller, wait, finish, or give up, with a rule-based fallback.
+- Guardrails: only offered keys, no invented numbers, AI disclosure to people, no premature caller questions, caller decides offers, relayed decisions must match the caller, and results only from a heard confirmation and reference.
+- Live bridge: Sidecar asks the caller by voice while the company call stays open, and passes the answer back.
+- Northline Gym v2: two-level menu with a decoy, keys shuffled per call, back key, hold with a changing queue key, and Sam, a scripted representative with mock member records, a retention offer, and a company-issued reference.
+- Text receipt after the result, sent from the alphanumeric sender `Sidecar`.
+- Text simulator with a pass-rate report (`python -m app.simulator`), rule mode and Gemini mode, with optional speech-to-text noise.
+- Spoken number, date, and reference parsing (`app/numbers.py`) and menu parsing (`app/menus.py`).
+- Call logs record every decision, guardrail change, question, answer, reference check, and text receipt.
+- New settings: `AGENT_MODEL`, `AGENT_USE_GEMINI`, `REP_TTS_VOICE`, `GYM_SHUFFLE_MENUS`, `SMS_RECEIPTS`, `SMS_FROM`.
+- Phone-line emulator (`python -m app.line_emulator`): runs the real server against fake Twilio legs with timed, fragmented, noisy speech, interim transcripts, a socket drop, caller barge-in, and an optional slow brain. Each call is checked strictly; nothing touches Twilio. Every webhook and WebSocket handshake is signed like Twilio's, and the run fails if unsigned requests are not refused.
+- Signed-webhook tests (`tests/test_phase4a_signed_local.py`) drive `/twiml/task` and `/call-status` through the real signature check.
+- When no gym call is running, the caller can say "hang up", "end the call", or "goodbye" and Sidecar ends the call.
+- The caller can say "what was that?" while a question is open and hears the question again.
+- The Gemini brain asks a backup model if the main one has not answered within 3 seconds.
+
+#### Changed
+
+- Greeting says Sidecar will ask the caller if the gym needs anything.
+- Caller updates are typed as progress, question, or result. A quiet caller is re-asked an open question once.
+- Company-call limit raised from 70 to 300 seconds, plus a Twilio time limit of 360 seconds.
+- The caller chat only mentions a person on the gym line when the task note says one has answered.
+- The company leg and Sam's leg now receive speech while their own voice is playing (`reportInputDuringAgentSpeech="speech"`) and get interim transcripts (`partialPrompts="true"`).
+- Sidecar waits for the company's whole turn: interim transcripts keep the turn open, only questions and closings end it early, and it does not start talking while the company is mid-sentence.
+- After a result, Sidecar waits for the rest of the sentence before asking for the reference, and asks once if the company then goes quiet for 7 seconds.
+- A split answer from the caller is given a little longer, and the caller no longer hears "passing that on" just before a follow-up question.
+- An option that led back to the menu is not pressed again, and a weak match is no longer pressed just because a back key exists.
+
+#### Fixed
+
+- Offer answers are read by meaning, so "Yes, please cancel my membership" cancels and "Don't cancel it" keeps the membership. The offer check no longer depends on the word "offer" in the question, and Gemini cannot answer an offer itself.
+- Sam no longer cancels when told to "go ahead with the offer".
+- "Don't cancel my membership" and "No, don't do it" no longer start a gym call. After a failure, only a clear yes straight after the retry offer starts another call.
+- "Stop", "Stop it", "Cancel the gym call", and "End the gym call" stop a running gym call. "Never mind" and "cancel that" while answering a question are treated as part of the answer.
+- A question is no longer asked after the caller has stopped the gym call.
+- Gemini can no longer drop the caller's answer, ignore a confirmed result, or give up on a call that can go on. A stalled turn is picked up after 7 seconds of silence.
+- Invented names, single-digit days, and answers given before the caller supplied details are blocked. Unrequested questions about email, address, phone, payment, or passwords are blocked.
+- The AI introduction is always spoken, including when a guardrail replaces Gemini's first words.
+- A reference heard twice in a row is read once, two different references are asked for again, and the reference is only asked for once. "Has not been cancelled" is no longer a result. A reference the gym never issued is logged as a mismatch.
+- The caller chat has a time limit, and gym updates and stop requests are handled while it is thinking.
+- Dates such as "14th of March in 1990" are understood, and "I don't know" is no longer passed to the gym.
+- The text receipt fits in one message. Sidecar checks delivery and only mentions a reference in the text when there is one.
+- Menu parsing when speech-to-text drops full stops: "for training, press 3 For billing, press 4" no longer gives key 3 the wrong label, and the intro's "recorded for training" no longer joins the first option.
+- Sam talking over Sidecar, and Sidecar talking over Sam's greeting, offer, and reference.
+- `/twiml/task` now reads the request body, so the socket closes cleanly instead of with a reset.
+- `/twiml/task` returned 500 ("Stream consumed") on every live call, because it read the raw body after the signature check had already read the form. It now reads the cached form. The 14:14 live call on 28 December failed this way.
+- If the gym call ends before Sidecar joins it, the caller hears at once that it dropped, instead of 25 seconds of silence and "took too long".
+- A late status from an earlier gym call can no longer fail a newer attempt.
+- A trailing comma in the spoken offer question.
+- "That is already done. Done." no longer says done twice.
+
+#### Removed
+
+- The hard-wired gym navigator and the fixed "four eight two one" confirmation.
+
 ### Added
 
 - Phase 3C judge hardening: Twilio signature checks on webhooks and Conversation Relay sockets, a silence re-prompt, and reconnect restore for a dropped call socket.
@@ -48,6 +106,7 @@ Versioning: [Semantic Versioning](https://semver.org/) (MAJOR.MINOR.PATCH).
 - Phase 2 happy path, the post-fix retest, the automatic hang-up log, and the stop-handling live check were verified on 2026-12-25 and 2026-12-26.
 - Phase 3A local checks passed. The live companion-call check passed on 2026-12-27: ordinary cancel start, honest status during the hold, and no invented agent. “Don’t hang up” on that call arrived after the cancellation. The first result line was interrupted, and stop on the second call landed during the menu.
 - Phase 3B local checks passed. The 00:14 live call failed because the confirmation was not delivered before hang-up. After the D019 fix, the 00:28 live call passed: menu wait, keep-holding, and the confirmation spoken through. The 00:32 live call stopped the gym call during the hold, and Sidecar stayed with the caller.
+- Phase 4A: the 23:54 live call on 2026-12-29 completed the full cancel with the offer declined, reported the matching reference, and delivered the text receipt. After the review fixes, the 00:38 live call on 2026-12-30 accepted the offer with "Don't cancel it", delivered the receipt, and ended the call on request. A wrong birthday has only been checked in the emulator.
 - Phase 3C local checks passed. The 00:53 live call completed the signed gym cancel. The 00:54 live call re-prompted a silent caller, then hung up. Reconnect and the gym-call timeout were not exercised on those live calls.
 
 ## [0.1.0] — 2026-12-24

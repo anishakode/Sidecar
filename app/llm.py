@@ -37,7 +37,7 @@ class GeminiSessions:
     """Per-call Gemini chat sessions."""
 
     def __init__(self, api_key: str, model: str, fallback_model: str) -> None:
-        self._client = genai.Client(api_key=api_key)
+        self._client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=10000))
         self._model = model
         self._fallback_model = fallback_model
         self._sessions: dict[str, _CallSession] = {}
@@ -221,7 +221,7 @@ class GeminiSessions:
 def _should_retry(exc: Exception) -> bool:
     if isinstance(exc, errors.APIError) and exc.code in _TRANSIENT_CODES:
         return True
-    return False
+    return isinstance(exc, (TimeoutError, ConnectionError)) or "timeout" in type(exc).__name__.lower()
 
 
 def _history_snapshot(chat: Any) -> list[types.Content]:

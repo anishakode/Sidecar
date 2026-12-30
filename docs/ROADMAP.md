@@ -1,14 +1,15 @@
 # Roadmap
 
-Last updated: 2026-12-27
+Last updated: 2026-12-30
 
 | Phase | Name | Status | Gate |
 |---|---|---|---|
 | 0 | Foundation (name, license, docs, git) | **Done** (v0.0.1) | Approved 2026-12-17 |
 | 1 | App scaffold + Conversation Relay hello | **Done** (v0.1.0) | Approved 2026-12-17 |
 | 2 | Mock IVR + outbound tools | **Live-verified, including stop handling** | Approved 2026-12-25 |
-| 3 | Natural companion demo path | **3C live-checked** | 3A live-checked 2026-12-27; 3B approved 2026-12-27; 3C live-checked 2026-12-27 |
-| 4 | Submission pack (video script, Devpost checklist, architecture polish) | Pending | Needs approval |
+| 3 | Natural companion demo path | **Done** (committed `ce33978`) | 3A, 3B, 3C live-checked 2026-12-27 |
+| 4 | Sidecar 2.0: live two-call agent | **4A done and live-verified; 4B next** | Plan approved 2026-12-27 |
+| 5 | Submission pack (video, Devpost text, judge access, hosting) | Pending | After Phase 4 |
 
 ---
 
@@ -85,13 +86,56 @@ Live notes: the 00:53 call passed with signatures on. Sidecar heard the cancel r
 
 ---
 
-## Phase 4 — Submit (preview)
+## Phase 4 — Sidecar 2.0: live two-call agent
+
+Approved on 2026-12-27. Second company: pharmacy prescription refill. Extra: live dashboard. Text receipt: required.
+
+### 4A — The brain and the bridge
+
+- [x] Northline Gym v2: two-level menu, decoy option, keys shuffled per call, back key, queue key, hold
+- [x] Sam, the scripted representative: verification against mock records, retention offer, company-issued reference
+- [x] Company-call brain: Gemini JSON decisions with code guardrails and a rule-based fallback
+- [x] Live bridge: Sidecar asks the caller mid-call, the answer goes back to the company line
+- [x] Typed caller updates (progress, question, result); re-ask once if the caller goes quiet on a question
+- [x] Text receipt after the result, only claimed if Twilio accepts it
+- [x] Text simulator with pass-rate report, rule mode and Gemini mode
+- [x] Phone-line emulator with signed Twilio traffic
+- [x] Review fixes on 2026-12-30 for offer decisions, starting and stopping calls, guardrails, references, and the receipt (D030)
+- [x] Local checks: 89 unit tests; rules pass 400 of 400 simulated calls (300 with speech-to-text noise); Gemini passed 5 of 5 clean simulated calls
+- [x] Live check on 2026-12-29: full cancel with the offer declined
+- [x] Live check on 2026-12-30: offer accepted, status during hold, and hanging up on request
+- [ ] Live check: wrong birthday first (passes in the emulator; carried into the 4C test matrix to save credit)
+- [x] Live check: text receipt delivered to a UK phone on 2026-12-29
+- [x] Commit after review
+
+Live notes: the 14:14 call on 28 December failed because `/twiml/task` crashed when signatures were on (fixed, D028). The 23:54 call on 29 December passed end to end: three correct presses, a split answer joined, the offer declined, reference 8152 matched, and the text delivered. The only issue was that "You can hang up the call" repeated the result instead of ending the call (fixed, D029). The 00:38 call on 30 December passed after the review fixes: "Don't cancel it" kept the membership, reference 5612 matched, the text was delivered, and Sidecar ended the call when asked.
+
+**Exit criteria for 4A:** On a live call, Sidecar gets through a shuffled menu, holds, talks to Sam, asks the caller for details and the offer decision by voice, reports the real reference, and texts a receipt.
+
+### 4B — Proof it generalises
+
+- [ ] Riverside Pharmacy: different menu style (say or press), prescription number entry, pickup time question
+- [ ] Same brain with a second goal, no company-specific code in the brain
+- [ ] Live split-screen dashboard of both calls
+- [ ] Simulator scenarios for the pharmacy
+
+### 4C — Hardening
+
+- [ ] Live test matrix across both companies, including a wrong birthday first
+- [ ] Smaller 4A issues: the silence goodbye is cut off, the silence prompt after a result is out of date, an interrupted result is not replayed, Sam accepts a wrong first name, and emulator logs are mixed with live ones
+- [ ] Decide judge texting for US phones (needs a registered US number or another route)
+- [ ] Decide hosting for the judging window (4–16 Feb 2027)
+
+---
+
+## Phase 5 — Submit (preview)
 
 - Public repo + license visible.  
 - Devpost text description.  
 - Demo video &lt; 3 min (live call in first 10–15s).  
 - Judge dial-in number / trigger.  
-- Optional architecture write-up (can reuse `docs/ARCHITECTURE.md`).
+- Architecture write-up from `docs/ARCHITECTURE.md`.
+- Rotate the Twilio Auth Token.
 
 ---
 

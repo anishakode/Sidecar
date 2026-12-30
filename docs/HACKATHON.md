@@ -49,10 +49,10 @@ Update this file as items complete. Do not mark done until actually done.
 
 | Criterion | How Sidecar aims to score | Status |
 |---|---|---|
-| Technological Implementation | CR + LLM + real tools; non-trivial | Phase 2 live-verified; Phase 3A live-checked; Phase 3B happy path live-checked; Phase 3C live-checked |
-| Design | Natural user-leg call; errors handled | Phase 3C live-checked; silence re-prompt and hang-up passed |
-| Potential Impact | Evidence-backed hold/menu pain | Evidence ready; mock gym path live-verified |
-| Innovation/Idea | Consumer sidecar, not FAQ bot; honest vs B2B IVR tools | Positioning locked |
+| Technological Implementation | Three Conversation Relay sessions; Gemini decisions under code guardrails; rule fallback; measured simulator pass rate | Phase 3 live-verified; Phase 4A live-verified 2026-12-29 and 2026-12-30 |
+| Design | Caller stays in a natural call and decides everything by voice; text receipt | Live-checked in Phase 4A, receipt delivered to a UK phone |
+| Potential Impact | Evidence-backed hold/menu pain | Evidence ready; pharmacy (Phase 4B) shows a second everyday task |
+| Innovation/Idea | Live voice questions to the caller while the company call stays open, from any phone | Built in Phase 4A |
 | Presentation | Clear video + write-up | Not started |
 
 ---

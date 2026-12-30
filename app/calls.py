@@ -1,4 +1,4 @@
-"""Outbound gym-call control for the Sidecar companion demo."""
+"""Outbound company-call control and the bridge between the two calls."""
 
 from __future__ import annotations
 
@@ -9,12 +9,21 @@ from dataclasses import dataclass, field
 from twilio.base.exceptions import TwilioRestException
 from twilio.rest import Client
 
+from app.agent import TaskAgent
 from app.config import Settings
-from app.navigator import GymNavigator
 
 logger = logging.getLogger("sidecar.calls")
 
-ACTIVE_STAGES = {"starting", "dialing", "calling", "menu", "holding"}
+ACTIVE_STAGES = {"starting", "dialing", "calling", "menu", "holding", "talking", "asking"}
+OUTBOUND_TIME_LIMIT_SECONDS = 360
+
+
+@dataclass(frozen=True)
+class Update:
+    """Something Sidecar should say on the caller's line."""
+
+    text: str
+    kind: str = "progress"
 
 
 @dataclass
@@ -23,12 +32,16 @@ class TaskSession:
     stage: str = "starting"
     spoken: str = "I am starting the gym call."
     outbound_sid: str | None = None
-    navigator: GymNavigator = field(default_factory=GymNavigator)
-    updates: asyncio.Queue[str] = field(default_factory=asyncio.Queue)
+    agent: TaskAgent = field(default_factory=TaskAgent)
+    updates: asyncio.Queue[Update] = field(default_factory=asyncio.Queue)
+    answers: asyncio.Queue[str] = field(default_factory=asyncio.Queue)
+    pending_question: str = ""
     finished: bool = False
     attempt: int = 1
     result_announced: bool = False
     cancellation_complete: bool = False
+    result_line: str = ""
+    caller_number: str = ""
 
     @property
     def active(self) -> bool:
@@ -36,7 +49,7 @@ class TaskSession:
 
 
 class CallHub:
-    """In-memory map of user calls to gym task sessions."""
+    """In-memory map of user calls to company task sessions."""
 
     def __init__(self) -> None:
         self._by_user: dict[str, TaskSession] = {}
@@ -53,20 +66,18 @@ class CallHub:
         user_sid = self._user_by_outbound.get(outbound_sid)
         return self.get(user_sid)
 
-    def start(self, user_call_sid: str) -> TaskSession:
+    def start(self, user_call_sid: str, agent: TaskAgent | None = None) -> TaskSession:
         existing = self._by_user.get(user_call_sid)
         if existing and existing.active:
             return existing
-        next_attempt = 1
-        cancellation_complete = False
+        session = TaskSession(user_call_sid=user_call_sid)
+        if agent is not None:
+            session.agent = agent
         if existing:
-            next_attempt = existing.attempt + 1
-            cancellation_complete = existing.cancellation_complete
-        session = TaskSession(
-            user_call_sid=user_call_sid,
-            attempt=next_attempt,
-            cancellation_complete=cancellation_complete,
-        )
+            session.attempt = existing.attempt + 1
+            session.cancellation_complete = existing.cancellation_complete
+            session.result_line = existing.result_line
+            session.caller_number = existing.caller_number
         self._by_user[user_call_sid] = session
         return session
 
@@ -77,26 +88,39 @@ class CallHub:
         session.outbound_sid = outbound_sid
         self._user_by_outbound[outbound_sid] = user_call_sid
 
-    def note(self, session: TaskSession, stage: str, spoken: str) -> None:
+    def note(self, session: TaskSession, stage: str, spoken: str, kind: str = "progress") -> None:
         session.stage = stage
         session.spoken = spoken
         if stage in {"done", "failed", "stopped"}:
             session.finished = True
+            session.pending_question = ""
         if stage == "done":
             session.cancellation_complete = True
-        if stage == "done" and session.result_announced:
-            logger.info(
-                "skipped duplicate done update user_call_sid=%s",
-                session.user_call_sid,
-            )
+        if kind == "result" and session.result_announced:
+            logger.info("skipped duplicate result user_call_sid=%s", session.user_call_sid)
             return
-        session.updates.put_nowait(spoken)
+        self.tell(session, spoken, kind)
+
+    def tell(self, session: TaskSession, text: str, kind: str = "progress") -> None:
+        session.updates.put_nowait(Update(text=text, kind=kind))
         logger.info(
-            "task update user_call_sid=%s stage=%s text=%r",
+            "task update user_call_sid=%s stage=%s kind=%s text=%r",
             session.user_call_sid,
-            stage,
-            spoken,
+            session.stage,
+            kind,
+            text,
         )
+
+    def ask(self, session: TaskSession, question: str) -> None:
+        session.pending_question = question
+        self.note(session, "asking", question, kind="question")
+
+    def answer(self, session: TaskSession, text: str) -> None:
+        session.pending_question = ""
+        session.stage = "talking"
+        session.spoken = "I passed your answer on, and I am still talking to the gym."
+        session.answers.put_nowait(text)
+        logger.info("caller answer relayed user_call_sid=%s", session.user_call_sid)
 
     def drop(self, user_call_sid: str | None) -> TaskSession | None:
         if not user_call_sid:
@@ -117,6 +141,7 @@ def place_gym_call(settings: Settings, user_call_sid: str) -> str:
         status_callback=settings.call_status_url,
         status_callback_event=["initiated", "ringing", "answered", "completed"],
         status_callback_method="POST",
+        time_limit=OUTBOUND_TIME_LIMIT_SECONDS,
     )
     logger.info(
         "placed gym call user_call_sid=%s outbound_sid=%s",

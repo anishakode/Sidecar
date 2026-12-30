@@ -44,6 +44,12 @@ class CallLog:
     gym_finished: bool = False
     gym_stopped: bool = False
     gym_failed: bool = False
+    asked: int = 0
+    answered: int = 0
+    outcome: str = ""
+    sms_sent: bool = False
+    gemini_decisions: int = 0
+    guard_fixes: int = 0
     written_path: Path | None = None
 
     def add(self, speaker: str, text: str, note: str = "", when: datetime | None = None) -> None:
@@ -73,6 +79,22 @@ class CallLog:
 
     def action(self, text: str) -> None:
         self.add("Sidecar", text)
+
+    def decision(self, decision: object) -> None:
+        action = getattr(decision, "action", "")
+        source = getattr(decision, "source", "")
+        note = getattr(decision, "note", "")
+        guard = getattr(decision, "guard", "")
+        if source == "gemini":
+            self.gemini_decisions += 1
+        if guard:
+            self.guard_fixes += 1
+        detail = f"{action} ({source})"
+        if note:
+            detail += f": {note}"
+        if guard:
+            detail += f". Guardrail: {guard}"
+        self.add("Sidecar decided", detail)
 
     def note_interrupt(self, heard: str) -> None:
         heard_text = (heard or "").strip()
@@ -106,9 +128,16 @@ class CallLog:
         if self.gym_stopped and not self.gym_finished:
             return "Gym call stopped before the cancellation finished."
         if self.gym_finished and self.gym_calls > 1:
-            return "More than one gym cancellation finished on this call."
+            return "More than one gym task finished on this call."
         if self.gym_finished:
-            return "Gym cancellation finished and Sidecar reported the result."
+            what = (
+                "Caller kept the membership with the gym's offer"
+                if self.outcome == "kept_with_offer"
+                else "Gym cancellation finished"
+            )
+            extras = f" Sidecar asked the caller {self.asked} time(s)."
+            extras += " Text receipt sent." if self.sms_sent else " No text receipt."
+            return f"{what} and Sidecar reported the result.{extras}"
         if self.gym_failed:
             return "Gym call did not finish."
         if self.gym_calls:
@@ -141,6 +170,8 @@ class CallLog:
                 "- This file was written automatically when the caller hung up.",
                 "- Your lines are the words speech-to-text gave Sidecar.",
                 "- Gym lines are the words Sidecar heard from the mock gym.",
+                f"- Gemini made {self.gemini_decisions} company-call decisions. "
+                f"Guardrails changed {self.guard_fixes}.",
                 "",
             ]
         )

@@ -39,6 +39,16 @@ class Settings:
     twilio_from_number: str
     mock_ivr_number: str
     validate_signatures: bool
+    agent_model: str = "gemini-3.1-flash-lite"
+    agent_use_gemini: bool = True
+    rep_tts_voice: str = "en-US-Journey-F"
+    shuffle_menus: bool = True
+    sms_receipts: bool = True
+    sms_from: str = "Sidecar"
+
+    @property
+    def rep_ws_url(self) -> str:
+        return f"wss://{self.public_host}/ws/rep"
 
     @property
     def ws_url(self) -> str:
@@ -106,6 +116,16 @@ def load_settings() -> Settings:
         twilio_from_number=_clean_number(os.getenv("TWILIO_FROM_NUMBER")),
         mock_ivr_number=_clean_number(os.getenv("MOCK_IVR_NUMBER")),
         validate_signatures=_env_flag("TWILIO_VALIDATE_SIGNATURES", True),
+        agent_model=(
+            os.getenv("AGENT_MODEL", "").strip()
+            or os.getenv("GEMINI_FALLBACK_MODEL", "").strip()
+            or "gemini-3.1-flash-lite"
+        ),
+        agent_use_gemini=_env_flag("AGENT_USE_GEMINI", True),
+        rep_tts_voice=os.getenv("REP_TTS_VOICE", "en-US-Journey-F").strip() or "en-US-Journey-F",
+        shuffle_menus=_env_flag("GYM_SHUFFLE_MENUS", True),
+        sms_receipts=_env_flag("SMS_RECEIPTS", True),
+        sms_from=os.getenv("SMS_FROM", "Sidecar").strip() or "Sidecar",
     )
 
 

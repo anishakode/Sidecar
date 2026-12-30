@@ -151,7 +151,7 @@ class Phase3CLocalTests(unittest.TestCase):
         self.assertGreaterEqual(SILENCE_SECONDS, 6)
         self.assertGreaterEqual(RECONNECT_GRACE_SECONDS, 10)
         self.assertEqual(TASK_CONNECT_TIMEOUT_SECONDS, 25)
-        self.assertEqual(TASK_TOTAL_TIMEOUT_SECONDS, 70)
+        self.assertEqual(TASK_TOTAL_TIMEOUT_SECONDS, 300)
 
     def test_speaker_event_shapes(self) -> None:
         self.assertEqual(

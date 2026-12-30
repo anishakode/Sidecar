@@ -1,44 +1,105 @@
-"""Deterministic mock gym phone tree for the Sidecar demo."""
+"""TwiML for the Northline Gym phone tree: menus, hold, queue key, then Sam."""
 
 from __future__ import annotations
 
 import xml.sax.saxutils as xml_escape
 
-HOLD_SECONDS = 10
-CONFIRMATION_PAUSE_SECONDS = 3
-CONFIRMATION_SPOKEN = "four eight two one"
+from app.company import (
+    HOLD_INTRO,
+    HOLD_SECONDS,
+    INFO,
+    INVALID_LINE,
+    NO_INPUT_LINE,
+    QUEUE_SECONDS,
+    QUEUE_THANKS,
+    QUEUE_TIMEOUT,
+    QUEUE_WRONG,
+    RETURN_LINE,
+    WELCOME,
+    GymLayout,
+)
+
+GATHER_TIMEOUT_SECONDS = 10
+QUEUE_GATHER_SECONDS = 8
 
 
 def _xml(body: str) -> str:
     return f'<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n{body}\n</Response>\n'
 
 
-def welcome_twiml(menu_action: str, welcome_url: str) -> str:
-    action = xml_escape.escape(menu_action, {'"': "&quot;"})
-    home = xml_escape.escape(welcome_url, {'"': "&quot;"})
-    return _xml(
-        f"""  <Say>Thank you for calling Northline Gym.</Say>
-  <Gather input="dtmf" numDigits="1" timeout="12" action="{action}" method="POST">
-    <Say>Press 1 for membership. Press 2 for billing.</Say>
-  </Gather>
-  <Redirect method="POST">{home}</Redirect>"""
+def _text(value: str) -> str:
+    return xml_escape.escape(value)
+
+
+def _attr(value: str) -> str:
+    return xml_escape.escape(value, {'"': "&quot;", "'": "&apos;"})
+
+
+def _menu_gather(layout: GymLayout, node: str, base: str, lead: str = "") -> str:
+    spoken = f"{lead} {layout.menu_line(node)}".strip()
+    action = _attr(f"{base}/ivr/choose/{node}")
+    again = _attr(f"{base}/ivr/node/{node}?again=1")
+    return (
+        f'  <Gather input="dtmf" numDigits="1" timeout="{GATHER_TIMEOUT_SECONDS}" action="{action}" method="POST">\n'
+        f"    <Say>{_text(spoken)}</Say>\n"
+        f"  </Gather>\n"
+        f'  <Redirect method="POST">{again}</Redirect>'
     )
 
 
-def menu_twiml(digits: str, welcome_url: str) -> str:
-    choice = (digits or "").strip()
-    home = xml_escape.escape(welcome_url)
-    if choice == "1":
-        return _xml(
-            f"""  <Say>Please hold while we cancel the membership.</Say>
-  <Pause length="{HOLD_SECONDS}"/>
-  <Say>Your membership is cancelled. Your confirmation code is {CONFIRMATION_SPOKEN}. Goodbye.</Say>
-  <Pause length="{CONFIRMATION_PAUSE_SECONDS}"/>
-  <Hangup/>"""
-        )
-    if choice == "2":
-        return _xml(
-            f"""  <Say>Billing is not available in this demo. Returning to the main menu.</Say>
-  <Redirect method="POST">{home}</Redirect>"""
-        )
-    return _xml(f'  <Redirect method="POST">{home}</Redirect>')
+def welcome_twiml(layout: GymLayout, base: str) -> str:
+    return _xml(f"  <Say>{_text(WELCOME)}</Say>\n" + _menu_gather(layout, "main", base))
+
+
+def node_twiml(layout: GymLayout, node: str, base: str, *, again: bool = False) -> str:
+    lead = NO_INPUT_LINE if again else ""
+    return _xml(_menu_gather(layout, node, base, lead))
+
+
+def choose_twiml(layout: GymLayout, node: str, digits: str, base: str) -> str:
+    target = layout.resolve(node, digits)
+    if target is None:
+        return _xml(_menu_gather(layout, node, base, INVALID_LINE))
+    if target.startswith("node:"):
+        return _xml(_menu_gather(layout, target.split(":", 1)[1], base))
+    if target.startswith("info:"):
+        info = INFO[target.split(":", 1)[1]]
+        return _xml(_menu_gather(layout, node, base, f"{info} {RETURN_LINE}"))
+    return hold_twiml(layout, base)
+
+
+def hold_twiml(layout: GymLayout, base: str) -> str:
+    return _xml(
+        f"  <Say>{_text(HOLD_INTRO)}</Say>\n"
+        f'  <Pause length="{HOLD_SECONDS}"/>\n'
+        + _queue_gather(layout, base)
+    )
+
+
+def _queue_gather(layout: GymLayout, base: str, lead: str = "") -> str:
+    spoken = f"{lead} {layout.queue_line()}".strip()
+    action = _attr(f"{base}/ivr/queue")
+    return (
+        f'  <Gather input="dtmf" numDigits="1" timeout="{QUEUE_GATHER_SECONDS}" action="{action}" method="POST">\n'
+        f"    <Say>{_text(spoken)}</Say>\n"
+        f"  </Gather>\n"
+        f"  <Say>{_text(QUEUE_TIMEOUT)}</Say>\n"
+        f"  <Hangup/>"
+    )
+
+
+def queue_twiml(
+    layout: GymLayout,
+    digits: str,
+    base: str,
+    *,
+    rep_relay: str,
+) -> str:
+    if (digits or "").strip()[:1] != layout.queue_key:
+        return _xml(_queue_gather(layout, base, QUEUE_WRONG))
+    return _xml(
+        f"  <Say>{_text(QUEUE_THANKS)}</Say>\n"
+        f'  <Pause length="{QUEUE_SECONDS}"/>\n'
+        f"{rep_relay}\n"
+        f"  <Hangup/>"
+    )

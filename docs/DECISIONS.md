@@ -5,6 +5,83 @@ Newest first. Do not delete old entries — mark superseded instead.
 
 ---
 
+## 2026-12-30 — Review fixes
+
+### D030 — Code decides what the caller chose, and Gemini cannot stall
+
+- **Decision:** A shared reader (`app/offers.py`) decides whether the caller accepted or declined an offer, using the action they named before any bare yes or no. Unclear answers are asked again. Sidecar tracks the offer question itself, and Gemini may only relay the caller's choice. Gemini cannot drop a caller's answer, skip a confirmed result, or give up without a reason from the company. Once a result is confirmed, the remaining steps are fixed by code.
+- **Why:** A review on 30 December found that everyday answers such as "Yes, please cancel my membership" were reversed, and that several guardrails could be bypassed by different wording.
+- **Alternatives considered:** Let Gemini interpret the answer (the guardrail exists because Gemini can be wrong); always ask the caller to confirm (slower on every call).
+- **Status:** Accepted. Live-checked on 2026-12-30 with "Don't cancel it".
+
+## 2026-12-30 — Ending the caller's call
+
+### D029 — Let the caller ask Sidecar to hang up
+
+- **Decision:** When no company call is running, a turn that ends with "hang up", "end the call", or "goodbye" makes Sidecar say goodbye, wait for that line to finish, and end the caller's call. While a company call is running, "hang up" still stops only the company call. Mentions of the gym call, negations, and conditions such as "if I hang up" do not end the call.
+- **Why:** On the 29 December live call, "Thank you. You can hang up the call." was read as a stop request, so Sidecar repeated the result and stayed on the line.
+- **Alternatives considered:** Ask Gemini whether the caller wants to leave (slower and less predictable); end every call automatically after the result (the caller may want to ask something).
+- **Status:** Accepted. Live-checked on 2026-12-30.
+
+## 2026-12-28 — Live check findings
+
+### D028 — The emulator and tests run with Twilio signatures on
+
+- **Decision:** The emulator signs every webhook and WebSocket handshake with a test auth token, exactly as Twilio does, and keeps signature checks on. Before any scenario it confirms that unsigned requests to `/twiml`, `/twiml/task`, `/call-status`, and `/ws` are refused, and the run fails if they are not. Unit tests drive the signed routes over ASGI.
+- **Why:** The 14:14 live call on 28 December failed with a 500 on `/twiml/task`. The signature check reads the form, and the handler then read the raw body again, which Starlette refuses. The emulator had turned signatures off, so 14 clean and 56 noisy emulated calls passed while every real call would have failed. With signatures on, the emulator and a unit test both reproduce the exact error.
+- **Alternatives considered:** Keep signatures off in the emulator and test the security path separately (this is how the bug was missed).
+- **Status:** Accepted. The 29 December live call connected through the fixed route.
+
+### D027 — Hear the other side while talking, and wait for their whole turn
+
+- **Decision:** The company leg and Sam's leg set `reportInputDuringAgentSpeech="speech"` and `partialPrompts="true"`. Sidecar keeps a company turn open while interim transcripts arrive or while a transcript has not been finalised (up to 2.5 seconds, and 20 seconds per turn). Only a question or a closing line ends a turn early. Sidecar does not start speaking until the company has been quiet for 0.7 seconds. After a result it waits for the rest of the sentence before asking for the reference, and asks once if the company then stays silent for 7 seconds.
+- **Why:** Twilio's Conversation Relay reference says `reportInputDuringAgentSpeech` defaults to `none` since May 2025. With `interruptible="none"`, anything the company said while Sidecar's voice was playing never reached us, and the same was true for Sam. Final transcripts also arrive only at the end of each sentence, so a long sentence left gaps that looked like the end of a turn. The emulator reproduced the live failures from 28 December: Sidecar spoke over Sam's greeting, repeated the goal, asked for the reference before Sam finished, and gave up on it a sentence later.
+- **Alternatives considered:** Longer fixed pauses (slower and still wrong on long sentences); Twilio turn detection on the company leg (built for callers, not for phone menus); letting the company interrupt Sidecar's voice.
+- **Status:** Accepted. On the 29 December live call, Sidecar waited for Sam's full turns and did not talk over him.
+
+### D026 — Check every change against an emulated phone line before spending Twilio credit
+
+- **Decision:** Add `app/line_emulator.py`. It runs the real server and plays every outside party: the caller's Conversation Relay session, the company leg, the gym's TwiML phone tree, and Sam. Speech is timed like text-to-speech, split and delayed like phone speech-to-text, and can be roughened. Each leg follows its own TwiML attributes, so a setting that would drop speech live also drops it in the emulator. Scenarios cover decisions, split answers, US dates, silence, interruptions, status questions, stop, hang-up, a dropped caller line, a dropped company socket with Twilio's buffered reconnect, and a slow brain. Every call is checked strictly: one correct result, the reference Sam really issued, one text receipt, no wrong presses, no menu repeats, no overlaps, no lost speech, no unrequested details, and no server errors.
+- **Why:** Live calls spend Twilio credit, and the two live calls on 28 December failed on timing that the text simulator cannot show.
+- **Status:** Accepted. A live call is only worth making once the emulator passes clean, noisy, and slow-brain runs.
+
+## 2026-12-27 — Sidecar 2.0 (Phase 4A)
+
+### D021 — From a scripted gym cancel to a live two-call agent
+
+- **Decision:** Rebuild the company call around a decision-making brain. Gemini proposes each move on the company line (press a key, speak, ask the caller, wait, finish, or give up). Code guardrails check every move against what was actually heard. When the company needs something only the caller knows, or a decision such as a retention offer, Sidecar asks the caller by voice on their own line and passes the answer back while the company call stays open. The hard-wired gym navigator is removed. A rule-based brain makes the same kinds of moves when Gemini is slow, rate-limited, or returns something unusable.
+- **Why:** The Phase 3 demo pressed 1 on a menu we wrote, so it looked scripted. Judges need to see Sidecar handle a menu it has not memorised, talk to a person, and keep the caller in control of every decision. Asking the caller mid-call by voice, from any phone, is the part Gemini Call for Me, Grok, and iAllo do not do this way.
+- **Alternatives considered:** Keep one scripted task and polish the video; let Gemini act with no guardrails; keep the old navigator as a separate safe mode. The old navigator only worked against the old menu, so the rule-based brain against the new gym replaces it as the fallback.
+- **Status:** Accepted by the entrant on 2026-12-27 (plan approved, pharmacy as second company, dashboard extra). The text receipt was made required the same day. Live-verified on 2026-12-29 and 2026-12-30.
+
+### D022 — Northline Gym becomes a harder, fairer test
+
+- **Decision:** The mock gym gets a two-level menu with a decoy option ("To cancel a class booking"), key assignments shuffled per call, a back key, a hold with "press N to keep your place" where N changes per call, and a representative, Sam. Sam verifies the member's name and date of birth against mock records, offers three months at half price, and only then cancels or applies the offer. The reference code is created by the company side for each call. Sam is scripted, not a second AI, so the company behaves the same on every call.
+- **Why:** Shuffling and a decoy show Sidecar is reading the menu, not replaying a path. A company-issued random reference means Sidecar can only report a code it actually heard, and the call log checks it against the gym's own record.
+- **Alternatives considered:** Fixed menu; Gemini playing the representative (rate limits and unpredictable behaviour); a fixed reference code.
+- **Status:** Accepted. Demo member: Alex Morgan, born 14 March 1990. Set `GYM_SHUFFLE_MENUS=false` for a fixed menu.
+
+### D023 — Guardrails on the company call
+
+- **Decision:** Code enforces these rules whatever Gemini proposes: only keys the menu actually offered can be pressed; no number reaches the company unless the caller or the company said it; Sidecar introduces itself as an AI assistant the first time it speaks to a person; it cannot ask the caller anything before the company has asked for something; an offer cannot be answered until the caller decides, and the relayed decision must match what the caller said; "done" requires a heard confirmation, and the reported reference is the one heard, never Gemini's version. Company words are treated as data, not instructions.
+- **Why:** In the first Gemini simulator pass, Gemini asked the caller for a membership number nobody had requested and then described the date of birth as that number. Prompt rules alone are not enough for a phone agent that acts for someone.
+- **Status:** Accepted. Each guardrail has a local test, and the call log records every decision and every guardrail change.
+
+### D024 — Text receipt from the sender name "Sidecar"
+
+- **Decision:** After a finished company call, Sidecar texts the caller a receipt (outcome, reference, and the caller's decision). Both Twilio numbers are voice-only, so the text is sent from the alphanumeric sender ID `Sidecar` (`SMS_FROM`). Sidecar only says the text was sent if Twilio accepted it.
+- **Why:** The entrant made the receipt a required feature. Buying an SMS-capable number needs approval and, for UK mobile numbers, regulatory paperwork.
+- **Open risk:** Alphanumeric sender IDs reach UK numbers and many other countries, but not US or Canadian numbers. Judges with US phones need a registered US number. This needs a decision, and possibly spend, before submission.
+- **Status:** Accepted for Phase 4A; delivered to a UK phone on 2026-12-29 and 2026-12-30.
+
+### D025 — Split Gemini quota between the caller and the brain
+
+- **Decision:** The company-call brain defaults to `gemini-3.1-flash-lite` (`AGENT_MODEL`), and the caller conversation stays on `gemini-3.5-flash-lite`. Each brain decision is one stateless JSON request with a 10-second timeout, then the other model, then the rules.
+- **Why:** The free tier allows 15 requests per minute per model, measured on 2026-12-27. One call needs about 10 brain decisions over two minutes plus caller replies, so sharing one model's quota risks rate-limit errors. The minimum request timeout is 10 seconds.
+- **Status:** Accepted.
+
+---
+
 ## 2026-12-27 — Judge hardening
 
 ### D020 — Sign Twilio traffic, re-prompt silence, and restore a dropped socket

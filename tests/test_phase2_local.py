@@ -18,8 +18,6 @@ from app.intent import (
     wants_stop_task,
     wants_yes,
 )
-from app.ivr import menu_twiml, welcome_twiml
-from app.navigator import GymNavigator
 from app.prompts import CALLER_HINTS, WELCOME_GREETING
 from app.speech import claims_live_person, claims_live_task_stopped, normalize_spoken
 from app.twiml import caller_relay_twiml, task_relay_twiml
@@ -44,6 +42,7 @@ class Phase2LocalTests(unittest.TestCase):
         self.assertTrue(wants_keep_task("Keep going"))
         self.assertFalse(wants_keep_task("Stop the gym call"))
         self.assertIn("talk to me", WELCOME_GREETING.lower())
+        self.assertIn("i will ask", WELCOME_GREETING.lower())
         self.assertTrue(wants_status("What is happening?"))
         self.assertTrue(wants_stop_task("Please stop the gym call"))
         self.assertTrue(wants_stop_task("Stop the Zoom call"))
@@ -57,57 +56,6 @@ class Phase2LocalTests(unittest.TestCase):
         self.assertFalse(wants_stop_task("What can you do?"))
         self.assertTrue(wants_recheck("Please check with the gym again"))
         self.assertFalse(wants_recheck("Cancel my gym membership"))
-
-    def test_ivr_tree(self) -> None:
-        xml = welcome_twiml("https://example.test/ivr/menu", "https://example.test/ivr")
-        self.assertIn("Press 1 for membership", xml)
-        self.assertIn("https://example.test/ivr/menu", xml)
-        ok = menu_twiml("1", "https://example.test/ivr")
-        self.assertIn("Please hold", ok)
-        self.assertIn("four eight two one", ok)
-        self.assertIn('Pause length="10"', ok)
-        self.assertIn('Pause length="3"', ok)
-        self.assertLess(ok.index("four eight two one"), ok.index('Pause length="3"'))
-        self.assertLess(ok.index('Pause length="3"'), ok.index("<Hangup/>"))
-        billing = menu_twiml("2", "https://example.test/ivr")
-        self.assertIn("Billing is not available", billing)
-        self.assertIn("Redirect", menu_twiml("", "https://example.test/ivr"))
-
-    def test_navigator_happy_path(self) -> None:
-        nav = GymNavigator()
-        menu = nav.on_prompt("Press 1 for membership. Press 2 for billing.")
-        self.assertEqual(menu.digits, "1")
-        self.assertEqual(menu.spoken_to_user, "menu")
-        hold = nav.on_prompt("Please hold while we cancel the membership.")
-        self.assertEqual(hold.stage, "holding")
-        done = nav.on_prompt(
-            "Your membership is cancelled. Your confirmation code is four eight two one."
-        )
-        self.assertTrue(done.done)
-        self.assertTrue(nav.heard_confirmation_code)
-
-        partial = GymNavigator()
-        heard_cancel_only = partial.on_prompt("Your membership is canceled.")
-        self.assertTrue(heard_cancel_only.done)
-        self.assertFalse(partial.heard_confirmation_code)
-
-    def test_navigator_waits_for_full_menu(self) -> None:
-        nav = GymNavigator()
-        incomplete = nav.on_prompt(
-            "Thank you for calling Northline Gym. Press 1 for membership."
-        )
-        self.assertTrue(incomplete.wait_for_menu)
-        self.assertIsNone(incomplete.digits)
-        finished = nav.on_prompt("Press 2 for billing.")
-        self.assertEqual(finished.digits, "1")
-        self.assertEqual(finished.spoken_to_user, "menu")
-
-        timed = GymNavigator()
-        timed.on_prompt("Press 1 for membership.")
-        pressed = timed.press_menu_now()
-        self.assertEqual(pressed.digits, "1")
-        again = timed.press_menu_now()
-        self.assertIsNone(again.digits)
 
     def test_caller_twiml_uses_turn_detection_and_echo_filtering(self) -> None:
         xml = caller_relay_twiml(

@@ -4,9 +4,9 @@
 **Track:** Track 1 — The Voice AI Agent  
 **Stack:** Python + FastAPI + Twilio Conversation Relay + Google Gemini (free tier)  
 **License:** MIT  
-**Status:** Phase 3C — live-checked
+**Status:** Phase 4A — live-verified on 2026-12-29 and 2026-12-30
 
-Sidecar is a **consumer phone helper**. You stay on the line with Sidecar. It places the demo gym call, walks the menu, waits on a short hold, and tells you the result.
+Sidecar is a **consumer phone helper**. You call Sidecar and stay on the line. Sidecar phones the company on a second call, gets through the menus and the hold, and talks to the representative. Whenever the company needs something only you can answer, such as your date of birth or whether to take a retention offer, Sidecar asks you by voice and passes your answer on. You never speak to the company, and you still make every decision. When it is done, you hear the reference and get it by text.
 
 > We do **not** claim to be the first “AI that navigates IVR.” B2B products already do that. Sidecar’s wedge is a **live companion call**: the caller stays with Sidecar while Sidecar handles the company line.
 
@@ -14,18 +14,21 @@ Sidecar is a **consumer phone helper**. You stay on the line with Sidecar. It pl
 
 ## How it works (simple)
 
-1. You call Sidecar.  
-2. You ask Sidecar to cancel the gym membership, in ordinary words.  
-3. Sidecar dials the mock gym, presses the menu, and waits through a short hold.  
-4. You stay with Sidecar. You can talk, ask what is happening, or tell it to stop.  
-5. Sidecar tells you the result.
+1. You call Sidecar and ask it to cancel your gym membership, in ordinary words.  
+2. Sidecar dials Northline Gym. The menu keys change on every call and include a decoy, so Sidecar has to read the menu, not replay a path.  
+3. Sidecar holds, presses the key to keep its place, and reaches Sam, the gym representative.  
+4. Sam asks for your name and date of birth. Sidecar asks you, and passes your answer on.  
+5. Sam offers three months at half price. Sidecar asks you, and says exactly what you decided.  
+6. Sidecar tells you the outcome and the reference Sam read out, and texts you a receipt.
 
-**Two conversations:**
+Throughout, you can ask what is happening or tell Sidecar to stop.
+
+**Two calls:**
 
 - **You ↔ Sidecar** — natural voice (Conversation Relay). This is what judges hear.  
-- **Sidecar ↔ mock gym** — a second call. Sidecar listens and sends menu digits. This is the Track 1 “real work.”
+- **Sidecar ↔ Northline Gym** — a second call. Gemini decides each move, and code guardrails check every move against what was actually heard. A rule-based brain takes over if Gemini is unavailable.
 
-The judged path uses a mock gym we control, not a live company line.
+The judged path uses a mock gym we control, not a live company line. Demo member: **Alex Morgan, born 14 March 1990.**
 
 ---
 
@@ -59,6 +62,11 @@ Edit `.env`:
 - `GEMINI_MODEL` — default `gemini-3.5-flash-lite`  
 - `GEMINI_FALLBACK_MODEL` — default `gemini-3.1-flash-lite`  
 - `TWILIO_VALIDATE_SIGNATURES` — default `true`; live Twilio calls should keep this on
+- `AGENT_MODEL` — company-call brain, default `gemini-3.1-flash-lite` (its own free-tier quota)
+- `AGENT_USE_GEMINI` — default `true`; `false` uses the rule-based brain only
+- `REP_TTS_VOICE` — Sam's voice, default `en-US-Journey-F`
+- `GYM_SHUFFLE_MENUS` — default `true`; shuffles the gym's menu keys per call
+- `SMS_RECEIPTS` / `SMS_FROM` — text receipt, default on, sent from `Sidecar` (does not reach US numbers)
 
 ### Run
 
@@ -82,7 +90,20 @@ Health check: `http://localhost:8080/health`
 - Webhook: `https://YOUR_PUBLIC_HOST/ivr`  
 - Method: `HTTP POST`
 
-Call the Sidecar number and ask it to cancel the gym membership. Stay on the line. During the hold, ask what is happening, or say do not hang up. Sidecar should call the gym, narrate the menu and hold, and report the confirmation.
+Call the Sidecar number and say "Cancel my gym membership." When Sidecar asks for your details, say "Alex Morgan, fourteenth of March 1990." When it asks about the offer, say no to cancel, or yes to take the half-price months. Sidecar should report the reference Sam read out and text it to you.
+
+### Check without a phone
+
+```bash
+.\.venv\Scripts\python.exe -m unittest discover -s tests
+.\.venv\Scripts\python.exe -m app.simulator --runs 200 --noise   # rule brain, no API use
+.\.venv\Scripts\python.exe -m app.simulator --runs 5 --llm       # Gemini brain, paced for the free tier
+.\.venv\Scripts\python.exe -m app.line_emulator --noise --runs 3 --parallel 42   # full calls on emulated phone lines
+.\.venv\Scripts\python.exe -m app.line_emulator --noise --brain-delay 1,4       # a slow brain
+.\.venv\Scripts\python.exe -m app.line_emulator --llm --parallel 2 --only decline,accept   # Gemini brain
+```
+
+The emulator runs the real server and plays the caller, the gym's phone tree, and Sam over fake Conversation Relay sockets. It never calls Twilio. Add `--show-failures --timeline` to see what went wrong in a failed call.
 
 ---
 
@@ -90,7 +111,8 @@ Call the Sidecar number and ask it to cancel the gym membership. Stay on the lin
 
 | Path | Purpose |
 |---|---|
-| `app/` | FastAPI, Conversation Relay, Gemini, mock gym, outbound task call |
+| `app/` | FastAPI, Conversation Relay, Gemini, company-call brain, mock gym, text receipt, simulator |
+| `tests/` | Local unit tests |
 | `logs/test-calls/` | Local conversation logs written when a call ends |
 | `docs/DECISIONS.md` | Dated decisions |
 | `docs/ARCHITECTURE.md` | System design |
@@ -123,9 +145,9 @@ Call the Sidecar number and ask it to cancel the gym membership. Stay on the lin
 
 ## Current phase
 
-**Phase 3C is live-checked**: signed Twilio traffic still completed the gym cancel, and a silent caller was re-prompted, then hung up.
+**Phase 4A is built**: 89 unit tests pass, and the rule-based brain passes 400 of 400 simulated gym calls (300 with speech-to-text noise). Live phone calls on 2026-12-29 and 2026-12-30 completed a cancellation and an accepted offer, and both delivered the text receipt.
 
-**Next:** Phase 4 submission pack, after approval.
+**Then:** Phase 4B adds Riverside Pharmacy (prescription refill) and a live split-screen dashboard. Phase 5 is the submission pack.
 
 ---
 
