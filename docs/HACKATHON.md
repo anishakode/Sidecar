@@ -24,7 +24,7 @@ Update this file as items complete. Do not mark done until actually done.
 |---|---|
 | Working voice agent on allowed Twilio stack | Hosted on Fly.io; gym call live-checked on 2026-12-30; Phase 4C live test matrix still open |
 | Text description (what / who / how Twilio) | Not started |
-| Public GitHub/GitLab/Bitbucket repo | Public: https://github.com/anishakode/Sidecar (the latest commits are not pushed yet) |
+| Public GitHub/GitLab/Bitbucket repo | Public: https://github.com/anishakode/Sidecar. The current source and Fly.io hosting files are on `main` as of 2026-12-30. |
 | Open-source license visible at top of repo | MIT detected on the public repo |
 | Demo video under 3 minutes on YouTube | Not started |
 | Live call in video first 10–15 seconds | Not started |

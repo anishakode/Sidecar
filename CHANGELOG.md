@@ -15,6 +15,7 @@ Versioning: [Semantic Versioning](https://semver.org/) (MAJOR.MINOR.PATCH).
 - A live gym cancellation on the hosted server finished on 2026-12-30 at 14:55 UTC: wrong birthday first, then corrected, offer declined, reference 9332 matched, UK text receipt delivered.
 - After Sam answered, Sidecar still said it was on hold, then corrected itself. That stale hold line is not fixed yet.
 - The pharmacy path, stop and hang-up, silence, closed company lines, and the daily-limit message have not been live-checked on Fly.io yet.
+- The public GitHub repo now has the Phase 4C source and Fly.io hosting files. Fly.io is not linked to that repository, so a push does not redeploy the hosted app.
 
 ### Phase 4C — hosting preparation (locally tested 2026-12-30)
 
