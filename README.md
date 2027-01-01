@@ -4,11 +4,10 @@
 **Track:** Track 1 — The Voice AI Agent  
 **Stack:** Python + FastAPI + Twilio Conversation Relay + Google Gemini (free tier)  
 **License:** MIT  
-**Status:** Phase 4C — Fly.io hosted; gym call live-checked on 2026-12-30; live test matrix and multilingual decision remain
 
 Sidecar is a **consumer phone helper**. You call Sidecar and stay on the line. Sidecar phones the company on a second call, gets through the menus and the hold, and talks to the representative. Whenever the company needs something only you can answer, such as your date of birth or whether to take a retention offer, Sidecar asks you by voice and passes your answer on. You never speak to the company, and you still make every decision. When it is done, you hear the reference. A UK number also gets a text receipt. For a US or Canadian number, Sidecar skips the text and says so. That skip is locally tested, and it has not been checked on a live US call.
 
-> We do **not** claim to be the first “AI that navigates IVR.” B2B products already do that. Sidecar’s wedge is a **live companion call**: the caller stays with Sidecar while Sidecar handles the company line.
+> **Not** claiming to be the first “AI that navigates IVR.” B2B products already do that. Sidecar’s wedge is a **live companion call**: the caller stays with Sidecar while Sidecar handles the company line.
 
 ---
 
@@ -27,7 +26,7 @@ Throughout, you can ask what is happening or tell Sidecar to stop.
 
 **Two calls:**
 
-- **You ↔ Sidecar** — natural voice (Conversation Relay). This is what judges hear.  
+- **You ↔ Sidecar** — natural voice (Conversation Relay).  
 - **Sidecar ↔ Northline Gym or Riverside Pharmacy** — a second call. Gemini decides each move, and code guardrails check every move against what was actually heard. A rule-based brain takes over if Gemini is unavailable.
 
 The judged path uses mock companies we control, not a live company line. Demo member: **Alex Morgan, born 14 March 1990.** Demo prescription number: **482913**.
@@ -158,16 +157,6 @@ This project is hosted at `https://sidecar-akode.fly.dev`. One 256 MB machine is
 
 ---
 
-## Cost policy ($0 spend)
-
-- MIT license (free).  
-- Prefer Twilio trial + hackathon **promo credit** (no paid top-ups without approval).  
-- Prefer free Gemini + free tunnel for development.  
-- Fly.io Free plan is approved for the hosted demo: one always-on 256 MB machine. Do not scale up or move off the Free plan without approval. Going over the Free plan usage bills the whole month.  
-- **No paid SaaS, hosting, or API spend without explicit approval.**
-
----
-
 ## Working agreement
 
 1. Propose the next slice → wait for approval → build → report.  
@@ -189,4 +178,4 @@ This project is hosted at `https://sidecar-akode.fly.dev`. One 256 MB machine is
 
 ## Disclaimer
 
-This project is for the Twilio Voice AI Hackathon demo. Outbound automation against real company lines can have legal and terms-of-service constraints. The judged demo uses a **mock IVR we control**.
+This project is for the Twilio Voice AI Hackathon demo. Outbound automation against real company lines can have legal and terms-of-service constraints. The judged demo uses a **controlled mock IVR**.
